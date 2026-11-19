@@ -2,6 +2,8 @@
 
 当前发布目标：Apple Silicon（ARM64）。Intel Mac mini 暂无对应安装包。
 
+Liquid Glass验收包：源码提交`48ea83a`，从[仅Mac构建44580558389](https://github.com/woofww/WBSplash/actions/runs/44580558389)底部Artifacts下载`WBSplash-macOS-ARM64`并解压DMG。构建、ARM64与应用/DMG签名校验通过；该包暂沿用0.2.3版本号，公开Release的0.2.3仍为原正式版。验收包保留更新功能，但本次不发布自动更新，也不生成Windows包。Mac实际更新安装与原生材质运行仍待实机确认。
+
 从公开更新仓库下载对应版本DMG，将WBSplash拖到Applications后打开。当前未配置Apple公证；如果系统阻止运行，请记录提示，不把系统拦截视作应用已运行。
 
 0.2.2实机发现签名完整性错误：`code has no resources but signature indicates they must be present`。修复版本要求Tauri对完整应用进行ad-hoc签名，并在CI严格校验应用本体、DMG内应用及更新压缩包。ad-hoc签名不是Developer ID签名或Apple公证，不承诺首次打开免拦截。
