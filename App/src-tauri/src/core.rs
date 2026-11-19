@@ -99,6 +99,16 @@ pub fn ensure_dir(path: &Path) -> Result<()> {
     }
     Ok(())
 }
+pub fn saved_folder(file: &Path) -> Result<PathBuf> {
+    check_ancestors(file)?;
+    let meta = fs::symlink_metadata(file).map_err(|_| "已保存的照片已移动或无法访问")?;
+    if !meta.is_file() || is_link(&meta) {
+        return Err("已保存的照片路径异常".into());
+    }
+    file.parent()
+        .map(Path::to_path_buf)
+        .ok_or_else(|| "保存目录不可用".into())
+}
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
     let parent = path.parent().ok_or("保存路径无效")?;
     let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(io_error)?;
@@ -314,6 +324,17 @@ pub fn list_result(data: &Value, page: u64, cached: bool) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn saved_folder_requires_an_existing_regular_file() {
+        let root = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+        let file = root.path().join("照片.png");
+        assert!(saved_folder(&file).is_err());
+        fs::write(&file, b"saved fixture").unwrap();
+        assert_eq!(saved_folder(&file).unwrap(), root.path());
+        assert!(saved_folder(root.path()).is_err());
+        fs::remove_file(&file).unwrap();
+        assert!(saved_folder(&file).is_err());
+    }
     #[test]
     fn urls_and_ids_reject_untrusted_inputs() {
         for value in ["../secret", "", "a/b", "照片"] {

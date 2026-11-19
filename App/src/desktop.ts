@@ -15,7 +15,7 @@ if (isTauri()) {
     const methods = {
         connection: call('connection'), setKey: call('set-key'), clearKey: call('clear-key'),
         list: call('list'), importLocal: call('import-local'), openDirectory: call('open-directory'),
-        localLibrary: call('local-library'), localPreview: call('local-preview'), save: call('save'), wallpaper: call('wallpaper'),
+        localLibrary: call('local-library'), localPreview: call('local-preview'), save: call('save'), wallpaper: call('wallpaper'), openSavedFolder: call('open-saved-folder'),
         cacheStats: call('cache-stats'), clearCache: call('clear-cache'), openLink: call('open-link'),
         theme: call('theme'), topics: call('topics'), groupPhotos: call('group-photos'),
         collections: call('collections'), importCollection: call('import-collection'),

@@ -1,25 +1,29 @@
 // Bound network work independently of the browser's native lazy-loading distance.
 export function mountLazyImages(root: HTMLElement) {
     const queue: HTMLImageElement[] = [];
-    const active = new Set<HTMLImageElement>();
+    const active = new Map<HTMLImageElement, number>();
     const timers = new Map<HTMLImageElement, ReturnType<typeof setTimeout>>();
     let disposed = false;
+    let attempt = 0;
     function pump() {
         while (!disposed && active.size < 3 && queue.length) {
             const image = queue.shift()!;
-            active.add(image);
+            const token = ++attempt;
+            active.set(image, token);
             const finish = (failed: boolean) => {
-                if (!active.delete(image)) return;
+                if (disposed || active.get(image) !== token) return;
+                active.delete(image);
                 clearTimeout(timers.get(image));
                 timers.delete(image);
                 image.onload = image.onerror = null;
                 if (failed) {
                     image.removeAttribute('src');
                     image.classList.add('image-failed');
-                    image.alt = '照片加载失败，点击图片重试预览';
+                    image.alt = '';
                 }
                 image.dataset.imageState = failed ? 'failed' : 'loaded';
                 if (!failed) image.alt = image.dataset.alt || '';
+                image.parentElement?.setAttribute('aria-label', `${failed ? '重新加载' : '预览'} ${image.dataset.alt || '照片'}`);
                 pump();
             };
             image.dataset.imageState = 'loading';
@@ -59,12 +63,18 @@ export function mountLazyImages(root: HTMLElement) {
         disposed = true;
         observer.disconnect();
         queue.length = 0;
-        for (const image of active) {
+        for (const image of active.keys()) {
             clearTimeout(timers.get(image));
             image.onload = image.onerror = null;
             image.removeAttribute('src');
         }
         active.clear();
         timers.clear();
-    }, { observe });
+    }, { observe, retry(image: HTMLImageElement) {
+        if (disposed || !root.contains(image) || image.dataset.imageState !== 'failed') return false;
+        image.dataset.imageState = 'pending'; image.alt = '';
+        image.classList.remove('image-failed');
+        queue.push(image); pump();
+        return true;
+    } });
 }

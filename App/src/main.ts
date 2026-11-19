@@ -67,6 +67,7 @@ declare global {
                 missing: number;
             }>;
             localPreview(id: string): Promise<string>;
+            openSavedFolder(): Promise<void>;
             wallpaper(id: string): Promise<void>;
             windowControl(action: 'minimize' | 'maximize' | 'close' | 'drag'): Promise<boolean>;
             updateVersion(): Promise<string>;
@@ -116,7 +117,7 @@ const api = window.desktop;
 const toolbar = document.querySelector<HTMLElement>('.toolbar')!;
 document.querySelector('.tools')!.insertAdjacentHTML('afterbegin', `<button id="open-search" class="icon" title="搜索照片" aria-label="搜索照片" aria-expanded="false">${icon('search')}</button>`);
 let searchOpen = false;
-$('open-search').onclick = () => { searchOpen = !searchOpen; if (section !== 'online') switchSection('online'); else paint(); $('open-search').setAttribute('aria-expanded', String(searchOpen)); if (searchOpen) $('query').focus(); };
+$('open-search').onclick = () => { const expand = section === 'local' || !searchOpen; if (section !== 'online') switchSection('online'); searchOpen = expand; paint(); $('open-search').setAttribute('aria-expanded', String(searchOpen)); if (searchOpen) $('query').focus(); };
 toolbar.insertAdjacentHTML('beforeend', '<div class="window-controls"><button id="window-minimize" aria-label="最小化" title="最小化"><svg viewBox="0 0 16 16"><path d="M3 8h10"/></svg></button><button id="window-maximize" aria-label="最大化或还原" title="最大化或还原"><svg viewBox="0 0 16 16"><rect x="3.5" y="3.5" width="9" height="9"/></svg></button><button id="window-close" aria-label="关闭窗口" title="关闭"><svg viewBox="0 0 16 16"><path d="m3 3 10 10M13 3 3 13"/></svg></button></div>');
 for (const action of ['minimize', 'maximize', 'close'] as const) $('window-' + action).onclick = () => { void api.windowControl(action).catch(e => status(errorText(e), true)); };
 toolbar.onmousedown = event => { if (event.button === 0 && event.detail === 1 && document.documentElement.dataset.platform === 'windows' && !(event.target as HTMLElement).closest('button,input,nav')) void api.windowControl('drag').catch(console.error); };
@@ -134,8 +135,23 @@ $('preferences').insertAdjacentHTML('beforeend', '<div class="browse-setting"><d
 $<HTMLInputElement>('save-data').checked = saveData;
 $('save-data').onchange = () => { saveData = $<HTMLInputElement>('save-data').checked; try { localStorage.setItem('wbsplash.saveData', String(saveData)); } catch {} if (section === 'online') paint(); };
 $('save').insertAdjacentHTML('beforebegin', '<button id="wallpaper" class="quiet">设为桌面壁纸</button>');
+$('save-status').insertAdjacentHTML('afterend', '<button id="open-saved-folder" class="text hidden">打开所在文件夹</button>');
+$('preview-status').insertAdjacentHTML('afterend', '<button id="retry-preview" class="quiet preview-retry hidden">重新加载照片</button>');
 let activeGroup: Group | null = null;
 let section: 'online' | 'local' = 'online', onlinePhotos: Photo[] = [], localPhotos: Photo[] = [], page = 1, hasMore = false, query = '', requestId = 0, loading = false, selected = -1, origin: HTMLElement | null = null, openingRect: DOMRect | undefined, transition: Animation | undefined, closing = false, previewToken = 0, saving = false;
+type ViewState = { photos: Photo[]; page: number; hasMore: boolean; query: string; input: string; searchOpen: boolean; y: number };
+const views = new Map<string, ViewState>();
+let lastTopic: Group | null = null;
+const viewKey = () => section === 'local' ? 'local' : activeGroup ? `${activeGroup.kind}:${activeGroup.id}` : 'online';
+function rememberView() {
+    const key = viewKey();
+    views.delete(key);
+    views.set(key, { photos: onlinePhotos, page, hasMore, query, input: $<HTMLInputElement>('query').value, searchOpen, y: scrollY });
+    if (views.size > 8) {
+        const oldestGroup = [...views.keys()].find(id => id !== 'online' && id !== 'local' && id !== key);
+        if (oldestGroup) views.delete(oldestGroup);
+    }
+}
 const photos = () => section === 'online' ? onlinePhotos : localPhotos;
 const errorText = (e: unknown) => String(e instanceof Error ? e.message : e);
 const bytes = (n: number) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`;
@@ -150,8 +166,10 @@ function paint(append = false) {
     $('group-title').textContent = activeGroup?.title || '';
     $('local').classList.toggle('selected', section === 'local');
     $('search').classList.toggle('hidden', section === 'local' || (document.documentElement.dataset.platform === 'windows' && !searchOpen));
+    $('open-search').setAttribute('aria-expanded', String(section === 'online' && searchOpen));
     $('local-commands').classList.toggle('hidden', section === 'online');
     $('more').classList.toggle('hidden', section === 'local' || !hasMore);
+    $<HTMLButtonElement>('more').disabled = loading;
     $('count').textContent = list.length ? `${list.length} 张作品` : '';
     const start = append ? $('grid').children.length : 0;
     const cards = list.slice(start).map((p, offset) => { const i = start + offset; return `<article><button class="photo" data-index="${i}" aria-label="预览 ${escape(p.title)}" style="background:${p.color}"><img data-src="${escape(p.local ? p.thumb : displayImage(p.thumb, false, saveData))}" data-alt="${escape(p.title)}" alt="" loading="eager" decoding="async"><span class="view-hint">查看照片</span></button><div class="caption"><span title="${escape(p.title)}">${escape(p.title)}</span><span>${credit(p, i)}</span></div></article>`; }).join('');
@@ -187,11 +205,21 @@ async function load(append = false, refresh = false) {
         if (token === requestId) {
             loading = false;
             paint(append);
-            ($('more') as HTMLButtonElement).disabled = false;
         }
     }
 }
-function switchSection(next: 'online' | 'local') { requestId++; loading = false; section = next; status(next === 'local' ? '照片保留在原来的位置，不会复制或改动源文件。' : '摄影作品来自 Unsplash'); paint(); if (next === 'online' && !onlinePhotos.length)
+function switchSection(next: 'online' | 'local', group: Group | null = null) {
+    rememberView(); requestId++; loading = false; section = next; activeGroup = group;
+    const remembered = views.get(viewKey());
+    if (next === 'online') {
+        onlinePhotos = remembered?.photos || []; page = remembered?.page || 1;
+        hasMore = remembered?.hasMore || false; query = remembered?.query || '';
+        searchOpen = remembered?.searchOpen || false;
+        $<HTMLInputElement>('query').value = remembered?.input || '';
+    }
+    status(next === 'local' ? '照片保留在原来的位置，不会复制或改动源文件。' : '摄影作品来自 Unsplash');
+    paint(); window.scrollTo({ top: remembered?.y || 0, behavior: 'instant' });
+    if (next === 'online' && !onlinePhotos.length)
     void load(); if (next === 'local' && !localRestored)
     void restoreLibrary(); }
 let localRestored = false, localGeneration = 0, localBusy = false;
@@ -228,13 +256,9 @@ catch (e) {
 finally {
     localControls(false);
 } };
-$('online').onclick = () => { if (activeGroup) {
-    activeGroup = null;
-    onlinePhotos = [];
-    hasMore = false;
-} switchSection('online'); };
+$('online').onclick = () => switchSection('online');
 $('local').onclick = () => switchSection('local');
-$('search').onsubmit = e => { e.preventDefault(); query = ($('query') as HTMLInputElement).value.trim(); activeGroup = null; onlinePhotos = []; page = 1; hasMore = false; paint(); void load(false, true); };
+$('search').onsubmit = e => { e.preventDefault(); const value = $<HTMLInputElement>('query').value.trim(); rememberView(); requestId++; loading = false; section = 'online'; query = value; searchOpen = true; activeGroup = null; onlinePhotos = []; page = 1; hasMore = false; paint(); window.scrollTo({top:0,behavior:'instant'}); void load(false, true); };
 $('more').onclick = () => { void load(true); };
 $('import').onclick = async () => { if (localBusy) return; localControls(true); try {
     const imported = await api.importLocal();
@@ -255,8 +279,11 @@ $('grid').onclick = e => { const author = (e.target as HTMLElement).closest<HTML
     if (url)
         void api.openLink(url).catch(e => status(errorText(e), true));
     return;
-} const target = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-index]'); if (target)
-    void openPhoto(Number(target.dataset.index), target); };
+} const target = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-index]'); if (target) {
+    const image = target.querySelector<HTMLImageElement>('img');
+    if (image?.dataset.imageState === 'failed') { imageLoader?.retry(image); return; }
+    void openPhoto(Number(target.dataset.index), target);
+} };
 const modal = $<HTMLDialogElement>('preview'), large = $<HTMLImageElement>('large');
 function frame() { const ratio = large.naturalWidth / large.naturalHeight || 1.5; const w = Math.min(860, innerWidth - 72, (innerHeight - 190) * ratio); return { width: w, height: w / ratio, left: (innerWidth - w) / 2, top: 52 + (innerHeight - 190 - w / ratio) / 2 }; }
 function fit() { const f = frame(); Object.assign(large.style, { width: f.width + 'px', height: f.height + 'px', left: f.left + 'px', top: f.top + 'px' }); }
@@ -289,6 +316,8 @@ async function openPhoto(index: number, button?: HTMLElement) {
     large.style.transform = '';
     $('preview-status').textContent = '正在加载照片…';
     $('save-status').textContent = '';
+    $('open-saved-folder').classList.add('hidden');
+    $('retry-preview').classList.add('hidden');
     const p = photos()[index];
     $('photo-title').textContent = p.title;
     $('author').textContent = p.author;
@@ -310,22 +339,28 @@ async function openPhoto(index: number, button?: HTMLElement) {
             try { await large.decode(); } catch { if (token === previewToken) large.onerror?.(new Event('error')); return; }
             if (token !== previewToken || !modal.open) return;
             fit(); large.style.opacity = '1'; $('preview-status').textContent = '';
+            $('retry-preview').classList.add('hidden');
             if (first) void animate();
         };
         large.onerror = () => { if (token === previewToken) {
             $('preview-status').textContent = '照片加载失败，请检查网络后重新打开。';
-            if (!p.local) showNetworkFailure('照片加载失败', () => void openPhoto(index));
+            $('retry-preview').classList.remove('hidden');
         } };
         large.src = src;
     }
     catch (e) {
-        if (token === previewToken)
+        if (token === previewToken) {
             $('preview-status').textContent = errorText(e);
+            $('retry-preview').classList.remove('hidden');
+        }
     }
 }
 async function closePhoto() { if (closing || !modal.open)
-    return; closing = true; previewToken++; if (large.style.opacity === '1')
-    await animate(true); transition?.cancel(); modal.close(); large.removeAttribute('src'); selected = -1; closing = false; origin?.focus({ preventScroll: true }); }
+    return; closing = true; previewToken++; if (!origin?.isConnected) origin = document.querySelector<HTMLElement>(`[data-index="${selected}"]`); if (large.style.opacity === '1')
+    await animate(true); transition?.cancel(); modal.close(); large.removeAttribute('src'); selected = -1; closing = false;
+    if (origin?.isConnected) { const rect = origin.getBoundingClientRect(); if (rect.top < toolbar.getBoundingClientRect().bottom || rect.bottom > innerHeight) origin.scrollIntoView({block:'center',behavior:'instant'}); origin.focus({ preventScroll: true }); }
+}
+$('retry-preview').onclick = () => void openPhoto(selected);
 $('close-preview').onclick = () => void closePhoto();
 modal.addEventListener('close', () => scrollLoading.check());
 modal.oncancel = e => { e.preventDefault(); void closePhoto(); };
@@ -339,14 +374,18 @@ $('author').onclick = () => { const p = photos()[selected]; if (p?.authorUrl)
 $('source').onclick = () => { const p = photos()[selected]; if (p?.sourceUrl)
     void api.openLink(p.sourceUrl).catch(e => { $('save-status').textContent = errorText(e); }); };
 async function savePhoto(saveAs = false) { if (saving || selected < 0)
-    return; saving = true; const id = photos()[selected].id; const btn = $('save') as HTMLButtonElement; btn.disabled = true; $('save-status').textContent = saveAs ? '请选择保存位置…' : '正在保存到 图片 / WBSplash…'; try {
+    return; saving = true; const id = photos()[selected].id; const btn = $('save') as HTMLButtonElement; btn.disabled = true; $('open-saved-folder').classList.add('hidden'); $('save-status').textContent = saveAs ? '请选择保存位置…' : '正在保存到 图片 / WBSplash…'; try {
     const result = await api.save(id, saveAs);
-    if (modal.open)
+    if (modal.open && photos()[selected]?.id === id) {
         $('save-status').textContent = result.canceled ? '已取消保存' : `已保存${result.folder ? '到 图片 / WBSplash' : '原图'}（${bytes(result.bytes || 0)}）`;
+        $('open-saved-folder').classList.toggle('hidden', result.canceled);
+    }
 }
 catch (e) {
-    $('save-status').textContent = errorText(e);
-    showNetworkFailure(errorText(e), () => { if (photos()[selected]?.id === id) void savePhoto(saveAs); });
+    if (modal.open && photos()[selected]?.id === id) {
+        $('save-status').textContent = errorText(e);
+        showNetworkFailure(errorText(e), () => { if (photos()[selected]?.id === id) void savePhoto(saveAs); });
+    } else status('上一张照片保存失败：' + errorText(e), true);
 }
 finally {
     saving = false;
@@ -354,11 +393,13 @@ finally {
 } }
 $('save').onclick = () => void savePhoto();
 $('save-as').onclick = () => void savePhoto(true);
+$('open-saved-folder').onclick = async () => { const button = $<HTMLButtonElement>('open-saved-folder'); button.disabled = true; try { await api.openSavedFolder(); } catch (e) { $('save-status').textContent = errorText(e); } finally { button.disabled = false; } };
 $('wallpaper').onclick = async () => {
     if (saving || selected < 0) return;
     saving = true;
     const id = photos()[selected].id, button = $<HTMLButtonElement>('wallpaper');
     button.disabled = true;
+    $('open-saved-folder').classList.add('hidden');
     $('save-status').textContent = '正在准备原图并设置桌面壁纸…';
     try { await api.wallpaper(id); if (modal.open) $('save-status').textContent = '已设为桌面壁纸，原图保留在 图片 / WBSplash。'; }
     catch (e) { $('save-status').textContent = errorText(e); showNetworkFailure(errorText(e), () => { if (photos()[selected]?.id === id) button.click(); }); }
@@ -438,6 +479,7 @@ $('cache').onclick = () => { storage.showModal(); $('cache-status').textContent 
 $('close-cache').onclick = () => storage.close();
 $('clear-cache').onclick = async () => { const b = $<HTMLButtonElement>('clear-cache'); b.disabled = true; b.textContent = '正在清理…'; try {
     const r = await api.clearCache();
+    localRestored = false;
     $('cache-status').textContent = `已释放 ${bytes(r.freed)}${r.failed ? `，${r.failed} 个文件未清理，请稍后重试` : '，照片和密钥已保留'}。`;
     await cacheStats();
 }
@@ -448,7 +490,7 @@ catch (e) {
 } };
 document.querySelector('#app')!.insertAdjacentHTML('beforeend', `<dialog id="collection-dialog" class="sheet" aria-labelledby="collection-heading"><div class="sheet-heading"><h2 id="collection-heading">导入 Collection</h2><button id="close-collection" class="icon" aria-label="关闭导入">${icon('close')}</button></div><p>把喜欢的 Unsplash 合集带进图库。</p><form id="collection-form"><label for="collection-value">合集链接或编号</label><input id="collection-value" maxlength="1000" placeholder="https://unsplash.com/collections/…" autocomplete="off"><p class="hint">只读取公开合集，不复制到本地；已导入的合集会保留在此处。</p><button id="import-collection" class="primary">导入并浏览</button></form><p id="collection-status" role="status"></p><div id="collection-list" class="choice-list"></div></dialog><dialog id="topic-dialog" class="sheet" aria-labelledby="topic-heading"><div class="sheet-heading"><h2 id="topic-heading">发现专题</h2><button id="close-topics" class="icon" aria-label="关闭专题">${icon('close')}</button></div><form id="topic-form"><label for="topic-query">查找专题</label><input id="topic-query" placeholder="筛选名称，或输入英文 slug 如 nature" maxlength="100"><p class="hint">名称筛选已加载的官方专题；也可输入英文 slug 并按回车打开。</p></form><div id="topic-list" class="choice-list"></div><button id="more-topics" class="quiet">加载更多专题</button><p id="topic-status" role="status"></p></dialog>`);
 const collectionDialog = $<HTMLDialogElement>('collection-dialog'), topicDialog = $<HTMLDialogElement>('topic-dialog');
-function browseGroup(group: Group) { activeGroup = group; section = 'online'; onlinePhotos = []; page = 1; hasMore = false; paint(); void load(); }
+function browseGroup(group: Group) { if (group.kind === 'topic') lastTopic = group; switchSection('online', group); }
 function groupButton(group: Group, count: number) { return `<button class="choice" data-group="${escape(group.id)}"><span><strong>${escape(group.title)}</strong><small>${group.kind === 'topic' ? 'Topic' : 'Collection'}</small></span><span>${count} 张</span></button>`; }
 let importedGroups: Topic[] = [];
 async function showCollections() { collectionDialog.showModal(); $('collection-status').textContent = ''; try {
@@ -498,7 +540,7 @@ finally {
     topicsBusy = false;
     button.disabled = false;
 } }
-$('topics').onclick = () => { topicDialog.showModal(); if (!loadedTopics.length)
+$('topics').onclick = () => { if (lastTopic && (section !== 'online' || activeGroup?.kind !== 'topic')) { browseGroup(lastTopic); return; } topicDialog.showModal(); if (!loadedTopics.length)
     void getTopics(); };
 $('close-topics').onclick = () => topicDialog.close();
 $('more-topics').onclick = () => void getTopics();

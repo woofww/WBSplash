@@ -53,3 +53,31 @@ test('image is revealed with descriptive alt only after decode completes', async
         assert.equal(image.alt, '山间湖泊');
     } finally { cleanup(); globalThis.IntersectionObserver = original; }
 });
+
+test('manual retry shares the concurrency limit and ignores decode from a timed-out attempt', async () => {
+    const originals = {observer:globalThis.IntersectionObserver,set:globalThis.setTimeout,clear:globalThis.clearTimeout};
+    let emit; const timers = [], decoders = [];
+    globalThis.IntersectionObserver = class {constructor(fn) {emit=fn;} observe() {} disconnect() {}};
+    globalThis.setTimeout = fn => {timers.push(fn);return timers.length;};
+    globalThis.clearTimeout = () => {};
+    const images = Array.from({length:4}, (_,i) => ({dataset:{src:'fixture-'+i},alt:'',classList:{add(){},remove(){}},removeAttribute(name){delete this[name];}}));
+    images[0].decode = () => new Promise(resolve => decoders.push(resolve));
+    const cleanup = mountLazyImages({querySelectorAll:()=>images,contains:image=>images.includes(image)});
+    try {
+        emit(images.map(target=>({target,isIntersecting:true})));
+        images[0].onload();
+        timers[0]();
+        assert.equal(images[0].dataset.imageState,'failed');
+        assert.ok(cleanup.retry(images[0]));
+        assert.equal(images[0].dataset.imageState,'pending');
+        assert.equal(cleanup.retry(images[0]),false);
+        assert.equal(images.filter(image=>image.dataset.imageState==='loading').length,3);
+        images[1].onload();
+        assert.equal(images[0].dataset.imageState,'loading');
+        decoders[0](); await new Promise(r=>setImmediate(r));
+        assert.equal(images[0].dataset.imageState,'loading');
+        images[0].onload(); decoders[1](); await new Promise(r=>setImmediate(r));
+        assert.equal(images[0].dataset.imageState,'loaded');
+        cleanup(); assert.equal(cleanup.retry(images[0]),false);
+    } finally {cleanup();globalThis.IntersectionObserver=originals.observer;globalThis.setTimeout=originals.set;globalThis.clearTimeout=originals.clear;}
+});

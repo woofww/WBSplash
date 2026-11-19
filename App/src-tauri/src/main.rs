@@ -21,6 +21,7 @@ struct Data {
     library: Library,
     collections: Vec<Group>,
     locals: HashMap<String, Local>,
+    last_saved: Option<PathBuf>,
 }
 struct State {
     data: Mutex<Data>,
@@ -441,6 +442,18 @@ async fn desktop(
             Ok(json!(path.to_string_lossy()))
         }
         "save" => save(&window, &state, &args, false).await,
+        "open-saved-folder" => {
+            let file = state
+                .data
+                .lock()
+                .map_err(io_error)?
+                .last_saved
+                .clone()
+                .ok_or("请先保存一张照片")?;
+            let folder = saved_folder(&file)?;
+            open::that(folder).map_err(|_| "无法打开文件夹，请检查文件是否已移动")?;
+            Ok(Value::Null)
+        }
         "wallpaper" => save(&window, &state, &args, true).await,
         "cache-stats" => {
             let _guard = state.cache.lock().await;
@@ -579,6 +592,9 @@ async fn save(
     .await;
     match result {
         Ok(bytes) => {
+            if !as_wallpaper {
+                state.data.lock().map_err(io_error)?.last_saved = Some(destination.clone());
+            }
             if as_wallpaper {
                 let config = state.config.clone();
                 tauri::async_runtime::spawn_blocking(move || wallpaper::set(&destination, &config))
@@ -669,6 +685,7 @@ fn main() {
                     library,
                     collections,
                     locals: HashMap::new(),
+                    last_saved: None,
                 }),
                 client: service::client().map_err(std::io::Error::other)?,
                 config,
