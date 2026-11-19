@@ -155,6 +155,7 @@ jobs:
         uses: actions/github-script@v8
         env:
           RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+          GITHUB_TOKEN: ${{ secrets.UPDATE_REPO_TOKEN }}
         with:
           github-token: ${{ secrets.UPDATE_REPO_TOKEN }}
           script: |
