@@ -132,6 +132,24 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         run: test "$(lipo -archs src-tauri/target/aarch64-apple-darwin/release/wbsplash)" = arm64
+      - name: Verify macOS bundle signatures
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle="src-tauri/target/${{ matrix.bundle_dir }}/bundle"
+          codesign --verify --deep --strict --verbose=2 "$bundle/macos/WBSplash.app"
+          work=$(mktemp -d)
+          trap 'hdiutil detach "$work/mount" -quiet 2>/dev/null || true; rm -rf -- "$work"' EXIT
+          mkdir "$work/mount" "$work/updater"
+          images=("$bundle"/dmg/*.dmg)
+          test "${#images[@]}" -eq 1
+          hdiutil attach "${images[0]}" -readonly -nobrowse -mountpoint "$work/mount"
+          codesign --verify --deep --strict --verbose=2 "$work/mount/WBSplash.app"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            tar -xzf "$bundle/macos/WBSplash.app.tar.gz" -C "$work/updater"
+            codesign --verify --deep --strict --verbose=2 "$work/updater/WBSplash.app"
+          fi
       - name: Upload Windows installer
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v7

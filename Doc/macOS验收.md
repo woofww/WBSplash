@@ -4,6 +4,15 @@
 
 从公开更新仓库下载对应版本DMG，将WBSplash拖到Applications后打开。当前未配置Apple公证；如果系统阻止运行，请记录提示，不把系统拦截视作应用已运行。
 
+0.2.2实机发现签名完整性错误：`code has no resources but signature indicates they must be present`。修复版本要求Tauri对完整应用进行ad-hoc签名，并在CI严格校验应用本体、DMG内应用及更新压缩包。ad-hoc签名不是Developer ID签名或Apple公证，不承诺首次打开免拦截。
+
+安装修复版后，先执行以下只读校验；第一条必须成功退出。第二条在没有Apple公证时仍可能被拒绝，需要与应用签名损坏区分记录：
+
+```bash
+codesign --verify --deep --strict --verbose=2 "/Applications/WBSplash.app"
+spctl --assess --type execute --verbose=4 "/Applications/WBSplash.app"
+```
+
 ## 本版检查
 
 - 默认小窗口约960×680；调整到640×480时导航、搜索、图片和按钮不互相遮挡。
