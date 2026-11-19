@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod core;
 mod library;
+#[cfg(target_os = "macos")]
+mod macos;
 mod service;
 mod updates;
 mod wallpaper;
@@ -151,6 +153,10 @@ fn theme(window: &tauri::WebviewWindow) -> Value {
                 .is_ok_and(|v| v == "0");
         }
     }
+    #[cfg(target_os = "macos")]
+    {
+        (accent, reduced, material) = macos::appearance(window);
+    }
     let linear = |i| {
         let c = u8::from_str_radix(&accent[i..i + 2], 16).unwrap_or(0) as f64 / 255.;
         if c <= 0.04045 {
@@ -216,7 +222,23 @@ async fn desktop(
             state.data.lock().map_err(io_error)?.key.clear();
             Ok(json!(true))
         }
-        "theme" => Ok(theme(&window)),
+        "theme" => {
+            #[cfg(not(target_os = "macos"))]
+            {
+                Ok(theme(&window))
+            }
+            #[cfg(target_os = "macos")]
+            {
+                let (sender, receiver) = tokio::sync::oneshot::channel();
+                let main_window = window.clone();
+                window
+                    .run_on_main_thread(move || {
+                        let _ = sender.send(theme(&main_window));
+                    })
+                    .map_err(io_error)?;
+                receiver.await.map_err(io_error)
+            }
+        }
         "window-control" => {
             match arg(&args, 0)? {
                 "minimize" => window.minimize(),
@@ -627,6 +649,8 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updates::Updates::default())
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            app.manage(macos::Material::default());
             #[allow(unused_mut)]
             let mut config = app.path().app_config_dir()?;
             let cache = app.path().app_cache_dir()?;

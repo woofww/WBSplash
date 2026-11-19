@@ -13,14 +13,16 @@
 - 本地文件夹和子目录浏览、图库记录保存、单张文件补充导入。
 - 原图默认下载至系统 **图片 / WBSplash**，同名避让；另存为使用原生对话框。
 - 应用管理的图片预览缓存和请求缓存可清理，源图、已保存照片、凭据与偏好保留。
-- Windows 遵循 Fluent；macOS 有独立布局、字体、工具栏与菜单样式。当前内容区为 WebView 自绘，macOS 的半透明样式**不是原生 Liquid Glass**，完整平台体验仍需实机验收。
+- Windows 使用 Fluent/Acrylic，macOS 使用独立原生窗口配置、SF 系统字体、紧凑工具栏和菜单。开发中的 macOS 原生材质通过 `NSGlassEffectView` 接入，系统不支持时回退为 vibrancy，降低透明度或增强对比度开启时使用实色；WebView 控件仍为自绘，不能等同于原生 AppKit 控件。Mac 实机体验仍待验收。
 - 原创图标提供 SVG、多尺寸 PNG、Windows ICO 与 macOS ICNS。独立设计系统 HTML 将在应用验收后完成。
 
 ## 安装包与自动构建
 
 仓库的 **Actions → Desktop builds** 在推送 `main`、`v*` 标签或手动运行时执行：前端构建、Rust 行为测试、Clippy、设计回归，然后分别生成 Windows NSIS 安装包与 macOS DMG。Windows 还运行隔离 WebView 集成测试。通过后从对应运行底部的 **Artifacts** 下载 `WBSplash-Windows-*` / `WBSplash-macOS-*`，保留 14 天。
 
-CI 不需要 Unsplash 密钥，也不会把密钥编译进安装包。产物只存为私有仓库的 Actions artifacts，不自动公开发布。安装包未签名，macOS 未公证；构建成功不代表跨平台界面或真实在线服务已验收。
+手动验收：**Actions → Desktop builds → Run workflow → platform**，选择 `macos`、`windows` 或 `all`（默认）。手动运行只构建所选平台的私有验收包，即使选择版本标签也不会公开发布；macOS 当前目标为 Apple Silicon ARM64。常规 main/PR 自动检查及正式标签发布保留双平台，避免更新清单缺少另一平台。
+
+CI 不需要 Unsplash 密钥，也不会把密钥编译进安装包。常规和手动产物保存为私有 Actions artifacts；正式 `v*` 标签才触发公开更新发布。macOS 包有 ad-hoc 系统签名，更新包另有 Tauri 验签；尚未 Apple 公证或 Windows Authenticode 签名。构建成功不代表跨平台界面或真实在线服务已验收。
 
 ## 开发
 

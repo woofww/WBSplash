@@ -1,4 +1,14 @@
 {
+  "app": {
+    "macOSPrivateApi": true,
+    "windows": [{
+      "label": "main", "title": "WBSplash", "width": 960, "height": 680,
+      "minWidth": 640, "minHeight": 480, "dragDropEnabled": false,
+      "transparent": true, "backgroundColor": "#00000000", "decorations": true,
+      "titleBarStyle": "Overlay", "hiddenTitle": true,
+      "trafficLightPosition": { "x": 18, "y": 22 }
+    }]
+  },
   "bundle": {
     "macOS": {
       "signingIdentity": "-"

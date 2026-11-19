@@ -1,10 +1,59 @@
-/* HIG-inspired content/control separation; this is not Apple's native Liquid Glass material. */
-:root[data-platform=macos]{font-family:-apple-system,BlinkMacSystemFont,'Helvetica Neue',sans-serif;background:#f5f5f7;color:#1d1d1f}
-[data-platform=macos] body{background:#f5f5f7}
-[data-platform=macos] .toolbar{height:62px;background:#f5f5f7d9;backdrop-filter:blur(20px) saturate(1.2);top:0;gap:20px;padding:0 22px;border-bottom:1px solid #00000008}
-[data-platform=macos] .toolbar nav{padding:3px;background:#e7e7ec94;border:1px solid #ffffffd9;border-radius:18px;box-shadow:0 1px 3px #0000000a;gap:2px}[data-platform=macos] .tab{border-radius:14px;padding:7px 14px;font-size:13px;font-weight:500}[data-platform=macos] .tab.selected{background:#fff;color:#1d1d1f;box-shadow:0 1px 4px #00000014}[data-platform=macos] .tab.selected::after{display:none}[data-platform=macos] .tools{gap:5px}[data-platform=macos] .icon{border-radius:50%;color:#4c4c52}
-[data-platform=macos] main{margin:0;padding:20px 24px 32px;min-height:calc(100vh - 94px);border:0;border-radius:0;background:#fff}[data-platform=macos] #search{border-radius:10px;background:#f0f0f3;border:0;box-shadow:inset 0 1px 2px #00000004;padding-left:12px;max-width:390px}[data-platform=macos] .small{border-radius:7px;border:1px solid #00000014;box-shadow:0 1px 2px #0000000d;font-size:13px;background:#fff}[data-platform=macos] .primary{border-radius:8px;font-size:13px;border:0;padding:9px 17px}[data-platform=macos] .quiet{border-radius:8px;font-size:13px}
-[data-platform=macos] .photo{border-radius:10px}[data-platform=macos] .caption{padding-top:11px;color:#414149}[data-platform=macos] .sheet{border-radius:18px;background:#fafafcf5;border:1px solid #ffffffa6;box-shadow:0 16px 56px #00000029;padding:26px}[data-platform=macos] .sheet input{border-radius:8px;background:#ededf0;border:1px solid #0000000a}[data-platform=macos] .sheet h2{font-size:20px;font-weight:600}
-[data-platform=macos] .preview::backdrop{background:#ebedf0bd;backdrop-filter:blur(12px)}[data-platform=macos] .photo-bar{border-radius:22px;background:#272a30e8;border:1px solid #ffffff33;backdrop-filter:blur(24px) saturate(1.25);box-shadow:0 12px 36px #00000029;padding:16px 22px}[data-platform=macos] .preview .close{border-radius:50%}
-[data-platform=macos][data-theme=dark] body,[data-platform=macos][data-theme=dark] body::before{background:#202024;color:#bebec4}[data-platform=macos][data-theme=dark] .toolbar{background:#202024e6;border-color:#ffffff0a}[data-platform=macos][data-theme=dark] main{background:#252529}[data-platform=macos][data-theme=dark] .toolbar nav{background:#38383e;border-color:#ffffff0a}[data-platform=macos][data-theme=dark] .tab.selected{background:#5a5a63;color:#fff}[data-platform=macos][data-theme=dark] .icon{color:#dedee4}[data-platform=macos][data-theme=dark] #search,[data-platform=macos][data-theme=dark] .sheet input{background:#3a3a41;color:#f0f0f5}[data-platform=macos][data-theme=dark] .sheet{background:#2a2a30f5;border-color:#ffffff19}[data-platform=macos][data-theme=dark] .small{background:#48484f;border-color:#ffffff14;color:#eee}[data-platform=macos][data-theme=dark] .caption{color:#c4c4cd}[data-platform=macos][data-theme=dark] .preview::backdrop{background:#18181ac9}
-@media(prefers-reduced-transparency:reduce){[data-platform=macos] .toolbar,[data-platform=macos] .sheet{backdrop-filter:none;background:#f5f5f7}[data-platform=macos][data-theme=dark] .toolbar,[data-platform=macos][data-theme=dark] .sheet{background:#28282c}[data-platform=macos] .photo-bar{backdrop-filter:none;background:#292b30}}
+/* AppKit renders native glass; these rules style the WebView content only. */
+:root[data-platform=macos]{font-family:-apple-system,BlinkMacSystemFont,'Helvetica Neue',sans-serif;font-size:13px;line-height:1.45;color:#202124;background:#f5f5f7;--muted:#68686f;--line:#00000012;--soft:#e8e8ed;--mac-surface:#ffffffb8;--mac-hover:#00000007;--mac-selected:#fffffff0;--mac-shadow:0 1px 5px #00000012,inset 0 1px 0 #ffffffb0}
+:root[data-platform=macos][data-theme=dark]{color:#f1f1f3;background:#242426;--muted:#b2b2b9;--line:#ffffff18;--soft:#38383e;--mac-surface:#343438c9;--mac-hover:#ffffff12;--mac-selected:#65656be6;--mac-shadow:0 1px 5px #00000020,inset 0 1px 0 #ffffff14}
+[data-platform=macos] body{background:inherit;color:inherit}
+:root[data-platform=macos]:is([data-material=liquid-glass],[data-material=vibrancy]),[data-platform=macos]:is([data-material=liquid-glass],[data-material=vibrancy]) body{background:transparent}
+[data-platform=macos] #app{min-height:100vh}
+[data-platform=macos] .brand,[data-platform=macos] .window-controls{display:none}
+[data-platform=macos] .toolbar{height:76px;padding:10px 20px 10px 100px;gap:16px;background:transparent;border:0;user-select:none}
+[data-platform=macos] .toolbar nav{padding:3px;gap:1px;border-radius:22px;border:1px solid var(--line);background:var(--mac-surface);box-shadow:var(--mac-shadow)}
+[data-platform=macos] .tab{padding:7px 14px;min-height:32px;border-radius:18px;background:transparent;color:var(--muted);font-size:13px;font-weight:500;white-space:nowrap}
+[data-platform=macos] .tab.selected{background:var(--mac-selected);color:inherit;box-shadow:var(--mac-shadow);font-weight:600}
+[data-platform=macos] .tab.selected::after{display:none}
+[data-platform=macos] .tools{gap:4px;padding:3px;border:1px solid var(--line);border-radius:24px;background:var(--mac-surface);box-shadow:var(--mac-shadow)}
+[data-platform=macos] #open-search{display:inline-flex}
+[data-platform=macos] .icon{width:32px;height:32px;border-radius:50%;color:inherit}
+[data-platform=macos] main{margin:0;padding:0 20px 20px;min-height:calc(100vh - 76px);border:0;border-radius:0;background:transparent}
+[data-platform=macos] .gallery-tools{margin-bottom:14px;gap:12px}
+[data-platform=macos] .gallery-tools:has(#search.hidden):has(#local-commands.hidden):has(#group-title.hidden){display:none}
+[data-platform=macos] #status:not(.error){height:0;min-height:0;margin:0;overflow:hidden}
+[data-platform=macos] .grid{gap:10px}
+[data-platform=macos] .photo{border:0;border-radius:9px}
+[data-platform=macos] .caption,[data-platform=macos] .view-hint{display:none}
+[data-platform=macos] #search{height:40px;max-width:440px;border:1px solid var(--line);border-bottom-width:2px;border-radius:20px;padding-left:14px;background:var(--mac-surface);box-shadow:var(--mac-shadow);color:inherit}
+[data-platform=macos] .gallery-tools #search:focus-within{border-bottom:2px solid var(--accent)}
+[data-platform=macos] #search .small{border-radius:16px}
+[data-platform=macos] .small,[data-platform=macos] .quiet{height:auto;min-height:30px;border:1px solid var(--line);border-radius:16px;padding:5px 13px;background:var(--mac-surface);box-shadow:var(--mac-shadow);color:inherit;font-size:13px}
+[data-platform=macos] .primary{min-height:32px;border:0;border-radius:18px;padding:7px 17px;font-size:13px;background:var(--accent);color:var(--on-accent)}
+[data-platform=macos] .sheet{border:1px solid var(--line);border-radius:24px;padding:26px;color:inherit;background:#f7f7f9f5;box-shadow:0 20px 70px #00000026,inset 0 1px 0 #ffffff80;backdrop-filter:blur(24px)}
+[data-platform=macos][data-theme=dark] .sheet{background:#2b2b30f5}
+[data-platform=macos] .sheet::backdrop{background:#00000024;backdrop-filter:blur(5px)}
+[data-platform=macos] .sheet h2{font-size:20px;font-weight:600;letter-spacing:-.35px}
+[data-platform=macos] .sheet input{border:1px solid var(--line);border-radius:10px;background:var(--mac-hover);color:inherit}
+[data-platform=macos] .sheet input:focus{border-bottom:2px solid var(--accent)}
+[data-platform=macos] .sheet .browse-setting input{border-radius:0}
+[data-platform=macos] .storage-total strong{color:inherit}
+[data-platform=macos] .choice{border:1px solid var(--line);border-radius:14px;background:var(--mac-surface);color:inherit}
+[data-platform=macos] .preview::backdrop{background:#ebebedc9;backdrop-filter:blur(18px)}
+[data-platform=macos][data-theme=dark] .preview::backdrop{background:#171719c9}
+[data-platform=macos] .preview .close{top:14px;right:18px;width:32px;height:32px;border:1px solid var(--line);border-radius:50%;background:var(--mac-surface);color:inherit;box-shadow:var(--mac-shadow)}
+[data-platform=macos] .preview>img{border-radius:10px}
+[data-platform=macos] .photo-bar{left:20px;right:20px;bottom:18px;padding:14px 18px;border-radius:24px;border:1px solid #ffffff25;background:#252529d9;color:#f5f5f7;backdrop-filter:blur(24px) saturate(1.2);box-shadow:0 10px 38px #00000026}
+[data-platform=macos] .photo-bar .icon{color:#eeeef2}
+[data-platform=macos] .photo-caption strong{font-size:15px;line-height:22px;margin-bottom:4px}
+[data-platform=macos] .photo-actions .primary{background:var(--accent);color:var(--on-accent)}
+[data-platform=macos] button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+[data-platform=macos] button{filter:none}
+@media(hover:hover) and (pointer:fine){[data-platform=macos] .tab:not(.selected):hover,[data-platform=macos] .icon:hover,[data-platform=macos] .small:hover,[data-platform=macos] .quiet:hover{background:var(--mac-hover);color:inherit}[data-platform=macos] .primary:hover{filter:brightness(1.06);background:var(--accent)}}
+@media(max-width:720px){[data-platform=macos] .toolbar{padding-left:90px;padding-right:12px;gap:10px}[data-platform=macos] .tab{padding:6px 10px}[data-platform=macos] .tools{gap:0}[data-platform=macos] .tools .icon{width:30px}[data-platform=macos] main{padding:0 12px 16px}[data-platform=macos] .photo-bar{left:12px;right:12px;padding:12px}}
+/* Solid is also selected by the native accessibility bridge. */
+[data-platform=macos][data-motion=reduced] *,[data-platform=macos][data-motion=reduced] *::before,[data-platform=macos][data-motion=reduced] *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+[data-platform=macos][data-material=solid]{--mac-surface:#f5f5f7;--mac-selected:#fff}
+[data-platform=macos][data-material=solid][data-theme=dark]{--mac-surface:#343438;--mac-selected:#65656b}
+[data-platform=macos][data-material=solid] .toolbar{background:var(--mac-surface)}
+[data-platform=macos][data-material=solid] .sheet,[data-platform=macos][data-material=solid] .photo-bar,[data-platform=macos][data-material=solid] .preview::backdrop{backdrop-filter:none}
+[data-platform=macos][data-material=solid] .sheet,[data-platform=macos][data-material=solid] .preview::backdrop{background:#f5f5f7}
+[data-platform=macos][data-material=solid][data-theme=dark] .sheet,[data-platform=macos][data-material=solid][data-theme=dark] .preview::backdrop{background:#242426}
+[data-platform=macos][data-material=solid] .photo-bar{background:#252529}
+@media(prefers-reduced-transparency:reduce){[data-platform=macos] .toolbar{background:#f5f5f7}[data-platform=macos][data-theme=dark] .toolbar{background:#242426}[data-platform=macos] .sheet,[data-platform=macos] .photo-bar,[data-platform=macos] .preview::backdrop{backdrop-filter:none}[data-platform=macos] .photo-bar{background:#252529}}
+@media(forced-colors:active){:root[data-platform=macos],[data-platform=macos] body,[data-platform=macos] .toolbar,[data-platform=macos] .sheet{background:Canvas;color:CanvasText}[data-platform=macos] .tab.selected{outline:1px solid Highlight}}

@@ -128,6 +128,37 @@
             await wait(() => document.documentElement.dataset.material === 'acrylic');
             assert(getComputedStyle(document.body).backgroundColor === 'rgba(0, 0, 0, 0)', 'renderer leaves the native Acrylic background transparent');
         }
+        {
+            const root = document.documentElement, app = document.getElementById('app');
+            const before = { platform:root.dataset.platform, theme:root.dataset.theme, material:root.dataset.material, motion:root.dataset.motion, width:app.style.width };
+            const windowsHeader = getComputedStyle(document.querySelector('.toolbar')).height;
+            const styleCard = document.createElement('article');
+            styleCard.innerHTML = '<button class="photo"><img alt=""></button><div class="caption">样式验收</div>';
+            app.append(styleCard);
+            try {
+                root.dataset.platform = 'macos'; root.dataset.material = 'liquid-glass';
+                for (const width of [640, 960]) for (const mode of ['light', 'dark']) {
+                    app.style.width = width+'px'; root.dataset.theme = mode;
+                    const header = document.querySelector('.toolbar').getBoundingClientRect();
+                    const navigation = document.querySelector('.toolbar nav').getBoundingClientRect();
+                    const tools = document.querySelector('.tools').getBoundingClientRect();
+                    assert(navigation.left >= header.left+84 && navigation.right <= tools.left && tools.right <= header.right,
+                        `macOS CSS ${width}px container ${mode} keeps navigation clear of traffic lights and tools (not Mac runtime)`);
+                    assert(getComputedStyle(document.querySelector('.window-controls')).display==='none' && getComputedStyle(styleCard.querySelector('.caption')).display==='none',
+                        `macOS CSS ${width}px container ${mode} hides Windows window buttons and home captions`);
+                }
+                assert(getComputedStyle(root).backgroundColor==='rgba(0, 0, 0, 0)' && getComputedStyle(document.body).backgroundColor==='rgba(0, 0, 0, 0)', 'macOS glass CSS leaves the native material visible (not a native glass test)');
+                root.dataset.material = 'solid';
+                assert(getComputedStyle(root).backgroundColor!=='rgba(0, 0, 0, 0)' && getComputedStyle(document.querySelector('.photo-bar')).backdropFilter==='none' && getComputedStyle(document.querySelector('.sheet')).backdropFilter==='none', 'macOS accessibility solid fallback removes content blur');
+                root.dataset.motion = 'reduced';
+                assert(getComputedStyle(styleCard.querySelector('.photo img')).transitionDuration==='0s', 'macOS native reduced-motion attribute disables image transitions');
+            } finally {
+                Object.assign(root.dataset, { platform:before.platform, theme:before.theme, material:before.material, motion:before.motion });
+                app.style.width = before.width;
+                styleCard.remove();
+            }
+            assert(getComputedStyle(document.querySelector('.toolbar')).height===windowsHeader, 'restoring the Windows platform restores its original toolbar dimensions');
+        }
         let invalidWallpaper = false;
         try { await window.desktop.wallpaper('local-missing-fixture'); } catch { invalidWallpaper = true; }
         assert(invalidWallpaper && document.getElementById('wallpaper'), 'wallpaper action rejects unavailable photos without changing the desktop');

@@ -38,7 +38,7 @@ type SystemTheme = {
     accent: string;
     onAccent: string;
     reducedMotion: boolean;
-    material?: 'acrylic' | 'solid';
+    material?: 'acrylic' | 'liquid-glass' | 'vibrancy' | 'solid';
 };
 type Connection = {
     configured: boolean;
@@ -120,7 +120,7 @@ let searchOpen = false;
 $('open-search').onclick = () => { const expand = section === 'local' || !searchOpen; if (section !== 'online') switchSection('online'); searchOpen = expand; paint(); $('open-search').setAttribute('aria-expanded', String(searchOpen)); if (searchOpen) $('query').focus(); };
 toolbar.insertAdjacentHTML('beforeend', '<div class="window-controls"><button id="window-minimize" aria-label="最小化" title="最小化"><svg viewBox="0 0 16 16"><path d="M3 8h10"/></svg></button><button id="window-maximize" aria-label="最大化或还原" title="最大化或还原"><svg viewBox="0 0 16 16"><rect x="3.5" y="3.5" width="9" height="9"/></svg></button><button id="window-close" aria-label="关闭窗口" title="关闭"><svg viewBox="0 0 16 16"><path d="m3 3 10 10M13 3 3 13"/></svg></button></div>');
 for (const action of ['minimize', 'maximize', 'close'] as const) $('window-' + action).onclick = () => { void api.windowControl(action).catch(e => status(errorText(e), true)); };
-toolbar.onmousedown = event => { if (event.button === 0 && event.detail === 1 && document.documentElement.dataset.platform === 'windows' && !(event.target as HTMLElement).closest('button,input,nav')) void api.windowControl('drag').catch(console.error); };
+toolbar.onmousedown = event => { if (event.button === 0 && event.detail === 1 && ['windows', 'macos'].includes(document.documentElement.dataset.platform || '') && !(event.target as HTMLElement).closest('button,input,nav')) void api.windowControl('drag').catch(console.error); };
 toolbar.ondblclick = event => { if (document.documentElement.dataset.platform === 'windows' && !(event.target as HTMLElement).closest('button,input,nav')) void api.windowControl('maximize').catch(console.error); };
 let autoLoad = true;
 let saveData = true;
@@ -165,7 +165,7 @@ function paint(append = false) {
     $('group-title').classList.toggle('hidden', section !== 'online' || !activeGroup);
     $('group-title').textContent = activeGroup?.title || '';
     $('local').classList.toggle('selected', section === 'local');
-    $('search').classList.toggle('hidden', section === 'local' || (document.documentElement.dataset.platform === 'windows' && !searchOpen));
+    $('search').classList.toggle('hidden', section === 'local' || !searchOpen);
     $('open-search').setAttribute('aria-expanded', String(section === 'online' && searchOpen));
     $('local-commands').classList.toggle('hidden', section === 'online');
     $('more').classList.toggle('hidden', section === 'local' || !hasMore);
@@ -570,7 +570,7 @@ $('network-later').onclick = () => networkDialog.close();
 $('network-retry').onclick = () => { const retry = networkRetry; networkDialog.close(); retry?.(); };
 networkDialog.onclose = () => { if (!networkDialog.open) networkRetry = null; };
 window.addEventListener('offline', () => { if (section === 'online') showNetworkFailure('网络暂时不可用', () => void load(false, true)); });
-function applyTheme(theme: SystemTheme) { const root = document.documentElement; if (theme.platform) root.dataset.platform = theme.platform; root.dataset.material = theme.material || 'solid'; root.dataset.theme = theme.dark ? 'dark' : 'light'; root.dataset.motion = theme.reducedMotion ? 'reduced' : 'normal'; root.style.setProperty('--accent', theme.accent); root.style.setProperty('--on-accent', theme.onAccent); root.style.colorScheme = theme.dark ? 'dark' : 'light'; $('search').classList.toggle('hidden', section === 'local' || (theme.platform === 'windows' && !searchOpen)); }
+function applyTheme(theme: SystemTheme) { const root = document.documentElement; if (theme.platform) root.dataset.platform = theme.platform; root.dataset.material = theme.material || 'solid'; root.dataset.theme = theme.dark ? 'dark' : 'light'; root.dataset.motion = theme.reducedMotion ? 'reduced' : 'normal'; root.style.setProperty('--accent', theme.accent); root.style.setProperty('--on-accent', theme.onAccent); root.style.colorScheme = theme.dark ? 'dark' : 'light'; $('search').classList.toggle('hidden', section === 'local' || !searchOpen); }
 paint();
 if (!api) {
     status('请从 WBSplash 桌面应用打开此界面，浏览器预览无法访问系统功能。', true);
