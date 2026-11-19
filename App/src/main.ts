@@ -1,0 +1,442 @@
+import './style.css';
+import './fluent.css';
+import './macos.css';
+import './desktop';
+import appIcon from '../assets/icon.svg?url';
+type Photo = {
+    id: string;
+    title: string;
+    author: string;
+    authorUrl?: string;
+    sourceUrl?: string;
+    thumb: string;
+    preview: string;
+    width: number;
+    height: number;
+    color: string;
+    local: boolean;
+};
+type Group = {
+    kind: 'topic' | 'collection';
+    id: string;
+    title: string;
+};
+type Topic = {
+    id: string;
+    title: string;
+    count: number;
+};
+type SystemTheme = {
+    platform?: 'windows' | 'macos';
+    dark: boolean;
+    accent: string;
+    onAccent: string;
+    reducedMotion: boolean;
+};
+type Connection = {
+    configured: boolean;
+    canStore: boolean;
+};
+declare global {
+    interface Window {
+        desktop: {
+            connection(): Promise<Connection>;
+            setKey(key: string): Promise<boolean>;
+            clearKey(): Promise<boolean>;
+            list(query: string, page: number, refresh: boolean): Promise<{
+                photos: Photo[];
+                hasMore: boolean;
+                cached: boolean;
+            }>;
+            importLocal(): Promise<Photo[]>;
+            openDirectory(): Promise<{
+                name: string;
+                photos: Photo[];
+                truncated: boolean;
+            } | null>;
+            localLibrary(): Promise<{
+                photos: Photo[];
+                directories: string[];
+                missing: number;
+            }>;
+            localPreview(id: string): Promise<string>;
+            save(id: string, saveAs?: boolean): Promise<{
+                canceled: boolean;
+                bytes?: number;
+                folder?: boolean;
+            }>;
+            theme(): Promise<SystemTheme>;
+            onTheme(callback: (theme: SystemTheme) => void): () => void; onCommand(callback: (command: string) => void): () => void;
+            topics(page: number): Promise<Topic[]>;
+            groupPhotos(kind: string, id: string, page: number): Promise<{
+                photos: Photo[];
+                hasMore: boolean;
+                cached: boolean;
+            }>;
+            collections(): Promise<Topic[]>;
+            importCollection(value: string): Promise<Topic>;
+            cacheStats(): Promise<{
+                images: number;
+                metadata: number;
+            }>;
+            clearCache(): Promise<{
+                freed: number;
+                remaining: number;
+                failed: number;
+            }>;
+            openLink(url: string): Promise<void>;
+        };
+    }
+}
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const escape = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+const credit = (p: Photo, i: number) => p.local ? escape(p.author) : `<button class="credit text" data-author="${i}">${escape(p.author)}</button> / <button class="credit text" data-source="${i}">Unsplash</button>`;
+const icons = { settings: '<path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/><path d="m9 3-1 3-3 1-2 5 2 5 3 1 1 3h6l1-3 3-1 2-5-2-5-3-1-1-3Z"/>', storage: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 4 16 4 16 0V5M4 12v7c0 4 16 4 16 0v-7"/>', close: '<path d="m6 6 12 12M6 18 18 6"/>', download: '<path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/>', search: '<circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/>' };
+const icon = (key: keyof typeof icons) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6">${icons[key]}</svg>`;
+document.querySelector('#app')!.innerHTML = `
+<header class="toolbar"><div class="brand"><img src="${appIcon}" alt="" class="brand-mark">WBSplash</div><nav aria-label="图库"><button id="online" class="tab selected">精选</button><button id="local" class="tab">本地图库</button><button id="topics" class="tab">专题</button></nav><div class="tools"><button id="collections" class="icon" title="导入 Collection" aria-label="导入 Collection"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="5" y="7" width="16" height="14" rx="2"></rect><path d="M17 3H3v14M9 14h8m-4-4v8"></path></svg></button><button id="cache" class="icon" title="缓存与存储" aria-label="缓存与存储">${icon('storage')}</button><button id="settings" class="icon" title="连接设置" aria-label="连接设置">${icon('settings')}</button></div></header>
+<main><div class="gallery-tools"><form id="search"><span>${icon('search')}</span><input id="query" maxlength="100" placeholder="搜索山野、海岸、建筑…" aria-label="搜索 Unsplash 照片"><button class="small" type="submit">搜索</button></form><div id="local-commands" class="local-commands hidden"><button id="directory" class="small">打开文件夹</button><button id="import" class="small">添加文件</button><span id="folder-name" class="folder-name">本地图库</span></div><span id="group-title" class="group-title hidden"></span><span id="count" class="subtle"></span></div><div id="status" role="status" aria-live="polite"></div><div id="empty" class="empty hidden"></div><div id="grid" class="grid"></div><div class="more"><button id="more" class="small hidden">继续浏览</button></div></main>
+<dialog id="preview" class="preview" aria-label="照片预览"><button id="close-preview" class="icon close" aria-label="关闭预览">${icon('close')}</button><div id="preview-status" class="preview-status" role="status"></div><img id="large" alt="" draggable="false"><footer class="photo-bar"><div class="photo-caption"><strong id="photo-title"></strong><div><button id="author" class="text"></button><span id="source-separator"> / </span><button id="source" class="text">Unsplash</button><span id="dimensions"></span></div></div><div class="photo-actions"><button id="prev" class="icon" aria-label="上一张">‹</button><span id="position"></span><button id="next" class="icon" aria-label="下一张">›</button><button id="save" class="primary">${icon('download')}保存原图</button><button id="save-as" class="icon" title="另存为…" aria-label="另存为…">…</button></div><p id="save-status" role="status" aria-live="polite"></p></footer></dialog>
+<dialog id="preferences" class="sheet" aria-labelledby="settings-title"><div class="sheet-heading"><h2 id="settings-title">连接设置</h2><button id="close-settings" class="icon" aria-label="关闭设置">${icon('close')}</button></div><p>连接 Unsplash，发现更多摄影作品。</p><form id="key-form"><label for="key">Access Key</label><input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴你的 Access Key"><p class="hint">密钥仅在本机使用，保存到系统凭据库。无需 Secret Key。</p><div class="row"><button id="connect" class="primary" type="submit">保存并连接</button><button id="forget" class="quiet" type="button">移除密钥</button></div></form><p id="connection-status" role="status" aria-live="polite"></p></dialog>
+<dialog id="storage" class="sheet" aria-labelledby="storage-title"><div class="sheet-heading"><h2 id="storage-title">缓存与存储</h2><button id="close-cache" class="icon" aria-label="关闭缓存管理">${icon('close')}</button></div><p>把空间留给喜欢的照片。</p><div class="storage-total"><span>可清理缓存</span><strong id="cache-total">正在读取…</strong></div><div class="storage-row"><span>本地缩略图与预览缓存</span><span id="image-size">—</span></div><div class="storage-row"><span>图库请求缓存</span><span id="metadata-size">—</span></div><p class="hint">清理应用生成的图片预览和图库请求数据，源图、已保存照片与连接密钥保留。系统 WebView 的网络缓存由系统管理，不计入此处。</p><button id="clear-cache" class="primary" disabled>清理缓存</button><p id="cache-status" role="status" aria-live="polite"></p></dialog>`;
+const api = window.desktop;
+let activeGroup: Group | null = null;
+let section: 'online' | 'local' = 'online', onlinePhotos: Photo[] = [], localPhotos: Photo[] = [], page = 1, hasMore = false, query = '', requestId = 0, loading = false, selected = -1, origin: HTMLElement | null = null, openingRect: DOMRect | undefined, transition: Animation | undefined, closing = false, previewToken = 0, saving = false;
+const photos = () => section === 'online' ? onlinePhotos : localPhotos;
+const errorText = (e: unknown) => String(e instanceof Error ? e.message : e);
+const bytes = (n: number) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`;
+function status(text: string, error = false) { $('status').textContent = text; $('status').className = error ? 'error' : ''; }
+function paint() {
+    const list = photos();
+    $('online').classList.toggle('selected', section === 'online' && !activeGroup);
+    $('topics').classList.toggle('selected', section === 'online' && activeGroup?.kind === 'topic');
+    $('group-title').classList.toggle('hidden', section !== 'online' || !activeGroup);
+    $('group-title').textContent = activeGroup?.title || '';
+    $('local').classList.toggle('selected', section === 'local');
+    $('search').classList.toggle('hidden', section === 'local');
+    $('local-commands').classList.toggle('hidden', section === 'online');
+    $('more').classList.toggle('hidden', section === 'local' || !hasMore);
+    $('count').textContent = list.length ? `${list.length} 张作品` : '';
+    $('grid').innerHTML = list.map((p, i) => `<article><button class="photo" data-index="${i}" aria-label="预览 ${escape(p.title)}"><img src="${escape(p.thumb)}" alt="${escape(p.title)}" loading="lazy" style="background:${p.color}"><span class="view-hint">查看照片</span></button><div class="caption"><span title="${escape(p.title)}">${escape(p.title)}</span><span>${credit(p, i)}</span></div></article>`).join('');
+    $('empty').classList.toggle('hidden', list.length > 0 || loading);
+    $('empty').innerHTML = section === 'local' ? '<h2>你的照片，也值得好好看。</h2><p>打开一个图片文件夹，包含子目录；也可单独添加文件。</p>' : '<h2>下一片风景，等你发现。</h2><p>配置连接后开始浏览，也可以先添加本地照片。</p>';
+    $('grid').querySelectorAll<HTMLImageElement>('img').forEach(img => img.onerror = () => { img.classList.add('image-failed'); img.alt = '照片加载失败，请检查网络或重新打开'; });
+}
+async function load(append = false, refresh = false) {
+    const token = ++requestId;
+    loading = true;
+    status(append ? '正在加载下一组…' : '正在寻找下一片风景…');
+    ($('more') as HTMLButtonElement).disabled = true;
+    try {
+        const result = activeGroup ? await api.groupPhotos(activeGroup.kind, activeGroup.id, append ? page + 1 : 1) : await api.list(query, append ? page + 1 : 1, refresh);
+        if (token !== requestId || section !== 'online')
+            return;
+        page = append ? page + 1 : 1;
+        onlinePhotos = append ? [...onlinePhotos, ...result.photos.filter(p => !onlinePhotos.some(old => old.id === p.id))] : result.photos;
+        hasMore = result.hasMore;
+        status(result.cached ? '已显示最近浏览的图库' : '摄影作品来自 Unsplash');
+    }
+    catch (e) {
+        if (token === requestId)
+            status(errorText(e), true);
+    }
+    finally {
+        if (token === requestId) {
+            loading = false;
+            paint();
+            ($('more') as HTMLButtonElement).disabled = false;
+        }
+    }
+}
+function switchSection(next: 'online' | 'local') { requestId++; loading = false; section = next; status(next === 'local' ? '照片保留在原来的位置，不会复制或改动源文件。' : '摄影作品来自 Unsplash'); paint(); if (next === 'online' && !onlinePhotos.length)
+    void load(); if (next === 'local' && !localRestored)
+    void restoreLibrary(); }
+let localRestored = false, localGeneration = 0, localBusy = false;
+function localControls(busy: boolean) { localBusy = busy; $<HTMLButtonElement>('directory').disabled = busy; $<HTMLButtonElement>('import').disabled = busy; }
+async function restoreLibrary() { const generation = ++localGeneration; localRestored = true; status('正在读取本地图库…'); try {
+    const result = await api.localLibrary();
+    if (generation !== localGeneration)
+        return;
+    localPhotos = [...localPhotos, ...result.photos.filter(p => !localPhotos.some(old => old.id === p.id))];
+    $('folder-name').textContent = result.directories.length ? result.directories.join('、') : '本地图库';
+    if (section === 'local') {
+        paint();
+        status(result.missing ? '部分目录已移动或不可访问，可重新打开文件夹。' : '源图保留在原目录，支持 JPG、PNG 和 WebP。');
+    }
+}
+catch (e) {
+    if (generation === localGeneration) { localRestored = false; status(errorText(e), true); }
+} }
+$('directory').onclick = async () => { if (localBusy) return; localControls(true); status('请选择图片目录…'); try {
+    const result = await api.openDirectory();
+    if (result) {
+        localGeneration++;
+        localPhotos = result.photos;
+        $('folder-name').textContent = result.name;
+        paint();
+        status(result.truncated ? '已载入前 500 张图片，目录较大时可选择更小的子目录。' : result.photos.length ? '已打开 ' + result.name + '，源图不会复制或改动。' : '此目录没有可读取的 JPG、PNG 或 WebP 图片。');
+    }
+    else
+        status('已取消打开文件夹。');
+}
+catch (e) {
+    status(errorText(e), true);
+}
+finally {
+    localControls(false);
+} };
+$('online').onclick = () => { if (activeGroup) {
+    activeGroup = null;
+    onlinePhotos = [];
+    hasMore = false;
+} switchSection('online'); };
+$('local').onclick = () => switchSection('local');
+$('search').onsubmit = e => { e.preventDefault(); query = ($('query') as HTMLInputElement).value.trim(); activeGroup = null; onlinePhotos = []; page = 1; hasMore = false; paint(); void load(false, true); };
+$('more').onclick = () => void load(true);
+$('import').onclick = async () => { if (localBusy) return; localControls(true); try {
+    const imported = await api.importLocal();
+    if (imported.length) localGeneration++;
+    localPhotos = [...localPhotos, ...imported.filter(p => !localPhotos.some(old => old.id === p.id))];
+    paint();
+    status(imported.length ? `已添加 ${imported.length} 张照片` : '未添加照片；支持 JPG、PNG、WebP，每张不超过 100 MB。');
+}
+catch (e) {
+    status(errorText(e), true);
+}
+finally {
+    localControls(false);
+} };
+$('grid').onclick = e => { const author = (e.target as HTMLElement).closest<HTMLElement>('[data-author],[data-source]'); if (author) {
+    const p = photos()[Number(author.dataset.author ?? author.dataset.source)];
+    const url = author.dataset.author !== undefined ? p?.authorUrl : p?.sourceUrl;
+    if (url)
+        void api.openLink(url).catch(e => status(errorText(e), true));
+    return;
+} const target = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-index]'); if (target)
+    void openPhoto(Number(target.dataset.index), target); };
+const modal = $<HTMLDialogElement>('preview'), large = $<HTMLImageElement>('large');
+function frame() { const ratio = large.naturalWidth / large.naturalHeight || 1.5; const w = Math.min(860, innerWidth - 72, (innerHeight - 190) * ratio); return { width: w, height: w / ratio, left: (innerWidth - w) / 2, top: 52 + (innerHeight - 190 - w / ratio) / 2 }; }
+function fit() { const f = frame(); Object.assign(large.style, { width: f.width + 'px', height: f.height + 'px', left: f.left + 'px', top: f.top + 'px' }); }
+function animate(reverse = false) { if (document.documentElement.dataset.motion === 'reduced' || matchMedia('(prefers-reduced-motion: reduce)').matches || !openingRect)
+    return Promise.resolve(); const f = frame(); const rect = origin?.isConnected ? origin.getBoundingClientRect() : openingRect; const tiny = { left: rect.left + 'px', top: rect.top + 'px', width: rect.width + 'px', height: rect.height + 'px', borderRadius: '10px' }; const full = { left: f.left + 'px', top: f.top + 'px', width: f.width + 'px', height: f.height + 'px', borderRadius: '6px' }; transition?.cancel(); transition = large.animate(reverse ? [full, tiny] : [tiny, full], { duration: reverse ? 220 : 320, easing: 'cubic-bezier(.2,.75,.2,1)', fill: 'forwards' }); return transition.finished.catch(() => { }); }
+async function openPhoto(index: number, button?: HTMLElement) {
+    if (closing || index < 0 || index >= photos().length)
+        return;
+    const token = ++previewToken;
+    const first = !modal.open;
+    selected = index;
+    origin = button || document.querySelector<HTMLElement>(`[data-index="${index}"]`);
+    openingRect = origin?.getBoundingClientRect();
+    transition?.cancel();
+    large.style.opacity = '0';
+    large.style.transform = '';
+    $('preview-status').textContent = '正在加载照片…';
+    $('save-status').textContent = '';
+    const p = photos()[index];
+    $('photo-title').textContent = p.title;
+    $('author').textContent = p.author;
+    ($('author') as HTMLButtonElement).disabled = p.local;
+    $('source').classList.toggle('hidden', p.local);
+    $('source-separator').classList.toggle('hidden', p.local);
+    $('dimensions').textContent = `${p.width} × ${p.height}`;
+    $('position').textContent = `${index + 1} / ${photos().length}`;
+    ($('prev') as HTMLButtonElement).disabled = index === 0;
+    ($('next') as HTMLButtonElement).disabled = index === photos().length - 1;
+    large.alt = p.title;
+    if (first)
+        modal.showModal();
+    try {
+        const src = p.local ? await api.localPreview(p.id) : p.preview;
+        if (token !== previewToken || !modal.open)
+            return;
+        large.onload = () => { if (token !== previewToken)
+            return; fit(); large.style.opacity = '1'; $('preview-status').textContent = ''; if (first)
+            void animate(); };
+        large.onerror = () => { if (token === previewToken)
+            $('preview-status').textContent = '照片加载失败，请检查网络后重新打开。'; };
+        large.src = src;
+    }
+    catch (e) {
+        if (token === previewToken)
+            $('preview-status').textContent = errorText(e);
+    }
+}
+async function closePhoto() { if (closing || !modal.open)
+    return; closing = true; previewToken++; if (large.style.opacity === '1')
+    await animate(true); transition?.cancel(); modal.close(); selected = -1; closing = false; origin?.focus({ preventScroll: true }); }
+$('close-preview').onclick = () => void closePhoto();
+modal.oncancel = e => { e.preventDefault(); void closePhoto(); };
+modal.onkeydown = e => { if (e.key === 'ArrowLeft' && !saving)
+    void openPhoto(selected - 1); if (e.key === 'ArrowRight' && !saving)
+    void openPhoto(selected + 1); };
+$('prev').onclick = () => void openPhoto(selected - 1);
+$('next').onclick = () => void openPhoto(selected + 1);
+$('author').onclick = () => { const p = photos()[selected]; if (p?.authorUrl)
+    void api.openLink(p.authorUrl).catch(e => { $('save-status').textContent = errorText(e); }); };
+$('source').onclick = () => { const p = photos()[selected]; if (p?.sourceUrl)
+    void api.openLink(p.sourceUrl).catch(e => { $('save-status').textContent = errorText(e); }); };
+async function savePhoto(saveAs = false) { if (saving || selected < 0)
+    return; saving = true; const id = photos()[selected].id; const btn = $('save') as HTMLButtonElement; btn.disabled = true; $('save-status').textContent = saveAs ? '请选择保存位置…' : '正在保存到 图片 / WBSplash…'; try {
+    const result = await api.save(id, saveAs);
+    if (modal.open)
+        $('save-status').textContent = result.canceled ? '已取消保存' : `已保存${result.folder ? '到 图片 / WBSplash' : '原图'}（${bytes(result.bytes || 0)}）`;
+}
+catch (e) {
+    $('save-status').textContent = errorText(e);
+}
+finally {
+    saving = false;
+    btn.disabled = false;
+} }
+$('save').onclick = () => void savePhoto();
+$('save-as').onclick = () => void savePhoto(true);
+let dragY: number | undefined;
+large.onpointerdown = e => { if (e.button !== 0 || closing)
+    return; transition?.cancel(); dragY = e.clientY; large.setPointerCapture(e.pointerId); };
+large.onpointermove = e => { if (dragY === undefined)
+    return; large.style.transform = `translateY(${(e.clientY - dragY) * .65}px)`; };
+large.onpointerup = e => { if (dragY === undefined)
+    return; const distance = e.clientY - dragY; dragY = undefined; large.style.transform = ''; if (Math.abs(distance) > 110)
+    void closePhoto(); };
+large.onpointercancel = () => { dragY = undefined; large.style.transform = ''; };
+window.onresize = () => { transition?.cancel(); if (modal.open)
+    fit(); };
+const preferences = $<HTMLDialogElement>('preferences');
+$('settings').onclick = async () => { preferences.showModal(); try {
+    const c = await api.connection();
+    $('connection-status').textContent = c.configured ? '本机已配置密钥。密钥有效性以实际请求结果为准。' : '尚未配置 Access Key。';
+}
+catch (e) {
+    $('connection-status').textContent = errorText(e);
+} };
+$('close-settings').onclick = () => preferences.close();
+$('key-form').onsubmit = async (e) => { e.preventDefault(); const input = $<HTMLInputElement>('key'), btn = $<HTMLButtonElement>('connect'); btn.disabled = true; try {
+    await api.setKey(input.value);
+    input.value = '';
+    $('connection-status').textContent = '密钥已保存到系统凭据库。';
+    preferences.close();
+    section = 'online';
+    paint();
+    void load(false, true);
+}
+catch (e) {
+    $('connection-status').textContent = errorText(e);
+}
+finally {
+    btn.disabled = false;
+} };
+$('forget').onclick = async () => { try {
+    await api.clearKey();
+    $('connection-status').textContent = '密钥已移除。';
+}
+catch (e) {
+    $('connection-status').textContent = errorText(e);
+} };
+preferences.onclose = () => { $<HTMLInputElement>('key').value = ''; };
+const storage = $<HTMLDialogElement>('storage');
+let totalCache = 0;
+async function cacheStats() { const b = $<HTMLButtonElement>('clear-cache'); b.disabled = true; try {
+    const s = await api.cacheStats();
+    totalCache = s.images + s.metadata;
+    $('cache-total').textContent = bytes(totalCache);
+    $('image-size').textContent = bytes(s.images);
+    $('metadata-size').textContent = bytes(s.metadata);
+    b.disabled = totalCache === 0;
+    b.textContent = totalCache ? '清理缓存' : '无需清理';
+}
+catch (e) {
+    $('cache-total').textContent = '暂不可用';
+    $('cache-status').textContent = errorText(e);
+} }
+$('cache').onclick = () => { storage.showModal(); $('cache-status').textContent = ''; void cacheStats(); };
+$('close-cache').onclick = () => storage.close();
+$('clear-cache').onclick = async () => { const b = $<HTMLButtonElement>('clear-cache'); b.disabled = true; b.textContent = '正在清理…'; try {
+    const r = await api.clearCache();
+    $('cache-status').textContent = `已释放 ${bytes(r.freed)}${r.failed ? `，${r.failed} 个文件未清理，请稍后重试` : '，照片和密钥已保留'}。`;
+    await cacheStats();
+}
+catch (e) {
+    $('cache-status').textContent = errorText(e);
+    b.disabled = false;
+    b.textContent = '重试清理';
+} };
+document.querySelector('#app')!.insertAdjacentHTML('beforeend', `<dialog id="collection-dialog" class="sheet" aria-labelledby="collection-heading"><div class="sheet-heading"><h2 id="collection-heading">导入 Collection</h2><button id="close-collection" class="icon" aria-label="关闭导入">${icon('close')}</button></div><p>把喜欢的 Unsplash 合集带进图库。</p><form id="collection-form"><label for="collection-value">合集链接或编号</label><input id="collection-value" maxlength="1000" placeholder="https://unsplash.com/collections/…" autocomplete="off"><p class="hint">只读取公开合集，不复制到本地；已导入的合集会保留在此处。</p><button id="import-collection" class="primary">导入并浏览</button></form><p id="collection-status" role="status"></p><div id="collection-list" class="choice-list"></div></dialog><dialog id="topic-dialog" class="sheet" aria-labelledby="topic-heading"><div class="sheet-heading"><h2 id="topic-heading">发现专题</h2><button id="close-topics" class="icon" aria-label="关闭专题">${icon('close')}</button></div><form id="topic-form"><label for="topic-query">查找专题</label><input id="topic-query" placeholder="筛选名称，或输入英文 slug 如 nature" maxlength="100"><p class="hint">名称筛选已加载的官方专题；也可输入英文 slug 并按回车打开。</p></form><div id="topic-list" class="choice-list"></div><button id="more-topics" class="quiet">加载更多专题</button><p id="topic-status" role="status"></p></dialog>`);
+const collectionDialog = $<HTMLDialogElement>('collection-dialog'), topicDialog = $<HTMLDialogElement>('topic-dialog');
+function browseGroup(group: Group) { activeGroup = group; section = 'online'; onlinePhotos = []; page = 1; hasMore = false; paint(); void load(); }
+function groupButton(group: Group, count: number) { return `<button class="choice" data-group="${escape(group.id)}"><span><strong>${escape(group.title)}</strong><small>${group.kind === 'topic' ? 'Topic' : 'Collection'}</small></span><span>${count} 张</span></button>`; }
+let importedGroups: Topic[] = [];
+async function showCollections() { collectionDialog.showModal(); $('collection-status').textContent = ''; try {
+    importedGroups = await api.collections();
+    $('collection-list').innerHTML = importedGroups.map(c => groupButton({ kind: 'collection', ...c }, c.count)).join('');
+}
+catch (e) {
+    $('collection-status').textContent = errorText(e);
+} }
+$('collections').onclick = () => void showCollections();
+$('close-collection').onclick = () => collectionDialog.close();
+$('collection-list').onclick = e => { const button = (e.target as HTMLElement).closest<HTMLElement>('[data-group]'); const c = importedGroups.find(g => g.id === button?.dataset.group); if (c) {
+    collectionDialog.close();
+    browseGroup({ kind: 'collection', ...c });
+} };
+$('collection-form').onsubmit = async (e) => { e.preventDefault(); const button = $<HTMLButtonElement>('import-collection'); button.disabled = true; $('collection-status').textContent = '正在读取合集…'; try {
+    const c = await api.importCollection($<HTMLInputElement>('collection-value').value);
+    collectionDialog.close();
+    browseGroup({ kind: 'collection', ...c });
+}
+catch (e) {
+    $('collection-status').textContent = errorText(e);
+}
+finally {
+    button.disabled = false;
+} };
+let topicPage = 0, loadedTopics: Topic[] = [], topicsBusy = false;
+function paintTopics() { const query = $<HTMLInputElement>('topic-query').value.trim().toLowerCase(); const filtered = loadedTopics.filter(t => `${t.title} ${t.id}`.toLowerCase().includes(query)); $('topic-list').innerHTML = filtered.map(t => groupButton({ kind: 'topic', ...t }, t.count)).join(''); if (!filtered.length && loadedTopics.length)
+    $('topic-status').textContent = '已加载的专题中没有匹配项。可加载更多，或用英文 slug 直接打开。';
+else
+    $('topic-status').textContent = ''; }
+async function getTopics() { if (topicsBusy)
+    return; topicsBusy = true; const button = $<HTMLButtonElement>('more-topics'); button.disabled = true; $('topic-status').textContent = '正在读取专题…'; try {
+    const result = await api.topics(topicPage + 1);
+    topicPage++;
+    loadedTopics.push(...result.filter(t => !loadedTopics.some(old => old.id === t.id)));
+    paintTopics();
+    button.classList.toggle('hidden', result.length < 30);
+}
+catch (e) {
+    $('topic-status').textContent = errorText(e);
+}
+finally {
+    topicsBusy = false;
+    button.disabled = false;
+} }
+$('topics').onclick = () => { topicDialog.showModal(); if (!loadedTopics.length)
+    void getTopics(); };
+$('close-topics').onclick = () => topicDialog.close();
+$('more-topics').onclick = () => void getTopics();
+$('topic-query').oninput = paintTopics;
+$('topic-form').onsubmit = e => { e.preventDefault(); const value = $<HTMLInputElement>('topic-query').value.trim(); const topic = loadedTopics.find(t => t.id === value || t.title.toLowerCase() === value.toLowerCase()); if (topic || /^[\w-]{1,100}$/.test(value)) {
+    topicDialog.close();
+    browseGroup({ kind: 'topic', id: topic?.id || value, title: topic?.title || value });
+}
+else
+    $('topic-status').textContent = '请输入英文专题 slug，或点击搜索结果。'; };
+$('topic-list').onclick = e => { const button = (e.target as HTMLElement).closest<HTMLElement>('[data-group]'); const topic = loadedTopics.find(t => t.id === button?.dataset.group); if (topic) {
+    topicDialog.close();
+    browseGroup({ kind: 'topic', ...topic });
+} };
+function applyTheme(theme: SystemTheme) { const root = document.documentElement; if (theme.platform) root.dataset.platform = theme.platform; root.dataset.theme = theme.dark ? 'dark' : 'light'; root.dataset.motion = theme.reducedMotion ? 'reduced' : 'normal'; root.style.setProperty('--accent', theme.accent); root.style.setProperty('--on-accent', theme.onAccent); root.style.colorScheme = theme.dark ? 'dark' : 'light'; }
+paint();
+if (!api) {
+    status('请从 WBSplash 桌面应用打开此界面，浏览器预览无法访问系统功能。', true);
+}
+else {
+    void api.theme().then(applyTheme).catch(e => status(errorText(e), true));
+    api.onTheme(applyTheme);
+    api.onCommand(command => { if (command === 'directory') { switchSection('local'); $('directory').click(); } else if (command === 'settings') $('settings').click(); else if (command === 'save' && modal.open) void savePhoto(); else if (command === 'save-as' && modal.open) void savePhoto(true); });
+    void api.connection().then(c => { if (c.configured)
+        void load();
+    else {
+        status('还未连接 Unsplash。点击右上角连接设置，或先浏览本地照片。');
+    } }).catch(e => status(errorText(e), true));
+}
+

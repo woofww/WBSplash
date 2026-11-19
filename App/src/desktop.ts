@@ -1,0 +1,38 @@
+import { convertFileSrc, isTauri } from '@tauri-apps/api/core';
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+
+// Keep the view independent from native transport. No arbitrary path operations are exposed.
+if (isTauri()) {
+    const call = (operation: string) => async (...args: unknown[]) => {
+        const result = await invoke<any>('desktop', { operation, args });
+        const photo = (p: any) => ({ ...p, thumb: p.local ? convertFileSrc(p.thumb) : p.thumb });
+        if (['import-local'].includes(operation)) return result.map(photo);
+        if (['local-library', 'open-directory'].includes(operation) && result) return { ...result, photos: result.photos.map(photo) };
+        if (operation === 'local-preview') return convertFileSrc(result);
+        return result;
+    };
+    const methods = {
+        connection: call('connection'), setKey: call('set-key'), clearKey: call('clear-key'),
+        list: call('list'), importLocal: call('import-local'), openDirectory: call('open-directory'),
+        localLibrary: call('local-library'), localPreview: call('local-preview'), save: call('save'),
+        cacheStats: call('cache-stats'), clearCache: call('clear-cache'), openLink: call('open-link'),
+        theme: call('theme'), topics: call('topics'), groupPhotos: call('group-photos'),
+        collections: call('collections'), importCollection: call('import-collection'),
+        onTheme(callback: (theme: unknown) => void) {
+            let disposed = false;
+            const pending = listen('theme-changed', event => callback(event.payload));
+            const update = () => { void methods.theme().then(callback).catch(console.error); };
+            const media = matchMedia('(prefers-color-scheme: dark)');
+            media.addEventListener('change', update);
+            window.addEventListener('focus', update);
+            void pending.then(unlisten => { if (disposed) unlisten(); });
+            return () => { disposed = true; void pending.then(fn => fn()); media.removeEventListener('change', update); window.removeEventListener('focus', update); };
+        },
+        onCommand(callback: (command: string) => void) {
+            const pending = listen<string>('app-command', event => callback(event.payload));
+            return () => { void pending.then(fn => fn()); };
+        }
+    };
+    window.desktop = methods as unknown as Window['desktop'];
+}

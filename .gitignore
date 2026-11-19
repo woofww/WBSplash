@@ -1,0 +1,14 @@
+App/node_modules/
+App/dist/
+App/release/
+App/test-output/
+App/src-tauri/target/
+App/src-tauri/gen/
+.env
+.env.*
+!.env.example
+*.log
+Pic/
+Tools/
+**/connection.bin
+**/.DS_Store

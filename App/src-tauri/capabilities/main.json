@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "Only the local gallery window can use the application bridge and theme events.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

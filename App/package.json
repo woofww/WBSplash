@@ -1,0 +1,24 @@
+{
+  "name": "wbsplash",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A quiet desktop photo gallery",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5173",
+    "build": "tsc --noEmit && vite build",
+    "start": "tauri dev",
+    "tauri": "tauri",
+    "icon": "node scripts/icon.mjs",
+    "test": "cargo test --manifest-path src-tauri/Cargo.toml",
+    "test:desktop": "node tests/native-smoke.mjs",
+    "package": "tauri build"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.0.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.0.0",
+    "typescript": "^5.9.0",
+    "vite": "^7.0.0"
+  }
+}

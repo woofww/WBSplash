@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+<defs><linearGradient id="sky" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#165c99"/><stop offset="1" stop-color="#102c46"/></linearGradient><linearGradient id="land" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#f5fffc"/><stop offset="1" stop-color="#a5e7e1"/></linearGradient><linearGradient id="lake" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#55c9d2"/><stop offset="1" stop-color="#3a95bf"/></linearGradient></defs>
+<rect x="8" y="8" width="240" height="240" rx="52" fill="url(#sky)"/>
+<rect x="9" y="9" width="238" height="238" rx="51" fill="none" stroke="#ffffff" stroke-opacity=".16" stroke-width="2"/>
+<circle cx="184" cy="72" r="17" fill="#ffdfac"/>
+<path d="M34 164 83 94Q89 85 96 94L137 150 166 119Q173 111 180 119L222 165V199H34Z" fill="url(#land)"/>
+<path d="M34 180Q83 157 130 180T222 180V207Q222 222 207 222H49Q34 222 34 207Z" fill="url(#lake)"/>
+<path d="M35 204Q86 181 132 199T222 197" fill="none" stroke="#d7fffa" stroke-opacity=".65" stroke-width="5" stroke-linecap="round"/>
+</svg>
