@@ -476,14 +476,15 @@ async fn desktop(
                 .locals
                 .values()
                 .next()
-                .cloned()
-                .ok_or("缺少测试图片")?;
+                .cloned();
             let saved = state
                 .pictures
                 .as_ref()
                 .unwrap()
                 .join("WBSplash/fixture.png");
-            let preserved = fs::read(local.file).ok() == fs::read(&saved).ok() && saved.exists();
+            let preserved = local.is_some_and(|local| {
+                fs::read(local.file).ok() == fs::read(&saved).ok() && saved.exists()
+            });
             let report = json!({"passed":passed && preserved,"renderer":args.first(),"nativeSavedBytesMatch":preserved,"limitations":["Native file choosers require manual testing", "Unsplash live API not exercised", "macOS not exercised"]});
             atomic_write(
                 &output,
@@ -602,13 +603,8 @@ fn main() {
     let mut context = tauri::generate_context!();
     #[cfg(all(windows, feature = "native-smoke"))]
     if smoke_active() {
-        let profile = std::env::temp_dir()
-            .join("opencode")
-            .join(format!("wbsplash-native-smoke-{}", std::process::id()))
-            .join("WebView");
-        ensure_dir(&profile).expect("无法创建隔离的测试WebView目录");
         for window in &mut context.config_mut().app.windows {
-            window.data_directory = Some(profile.clone());
+            window.create = false;
         }
     }
     tauri::Builder::default()
@@ -683,6 +679,21 @@ fn main() {
                 cache: tokio::sync::Mutex::new(()),
                 library_io: tokio::sync::Mutex::new(()),
             });
+            #[cfg(all(windows, feature = "native-smoke"))]
+            if smoke_active() {
+                let profile = std::env::temp_dir().join("opencode").join(format!(
+                    "wbsplash-webview-{}-{}",
+                    std::process::id(),
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)?
+                        .as_nanos()
+                ));
+                ensure_dir(&profile).map_err(std::io::Error::other)?;
+                let window_config = app.config().app.windows.first().ok_or("缺少测试窗口配置")?;
+                tauri::WebviewWindowBuilder::from_config(app, window_config)?
+                    .data_directory(profile)
+                    .build()?;
+            }
             #[cfg(target_os = "macos")]
             setup_menu(app)?;
             Ok(())

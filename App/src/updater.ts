@@ -1,3 +1,5 @@
+import { mountWhatsNew } from './whats-new';
+
 type UpdateInfo = { available: boolean; version: string; notes?: string };
 type Progress = { received?: number; total?: number; stage?: string };
 type UpdateAPI = {
@@ -17,7 +19,7 @@ export function mountUpdater(api: UpdateAPI) {
     auto.checked = true;
     try { auto.checked = localStorage.getItem('wbsplash.autoUpdate') !== 'false'; } catch {}
     auto.onchange = () => { try { localStorage.setItem('wbsplash.autoUpdate', String(auto.checked)); } catch {} };
-    void api.updateVersion().then(version => { get('app-version').textContent = `v${version}`; }).catch(() => {});
+    void api.updateVersion().then(version => { get('app-version').textContent = `v${version}`; mountWhatsNew(version); }).catch(() => {});
     const open = () => {
         if (!info?.available || dialog.open) return;
         get('update-title').textContent = `新版本 ${info.version}`;

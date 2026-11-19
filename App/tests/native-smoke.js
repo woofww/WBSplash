@@ -8,6 +8,14 @@
     const assert = (condition, message) => { if (!condition) throw Error(message); checks.push(message); };
     try {
         await wait(() => window.desktop && document.getElementById('local'));
+        assert(localStorage.getItem('wbsplash.seenRelease') === null, 'test WebView has an independent fresh release state');
+        await wait(() => document.getElementById('whats-new')?.open);
+        assert(document.getElementById('release-title').textContent.includes('搜索') && document.querySelectorAll('#release-highlights li').length >= 3, 'new release postcard shows bundled highlights');
+        document.getElementById('start-release').click();
+        await wait(() => !document.getElementById('whats-new').open);
+        const firstReleaseVersion = await window.desktop.updateVersion();
+        await wait(() => localStorage.getItem('wbsplash.seenRelease') === firstReleaseVersion);
+        assert(localStorage.getItem('wbsplash.seenRelease') === firstReleaseVersion, 'closing the postcard records the seen version');
         assert(!await window.desktop.connection().then(c => c.configured), 'isolated profile starts without a key');
         document.getElementById('local').click();
         await wait(() => document.querySelectorAll('#grid .photo').length === 1);
@@ -58,6 +66,9 @@
         document.getElementById('settings').click();
         await wait(() => document.getElementById('preferences').open);
         document.getElementById('auto-update').checked = false;
+        document.getElementById('view-release').click();
+        assert(document.getElementById('whats-new').open, 'release postcard can be reopened from settings');
+        document.getElementById('close-release').click();
         document.getElementById('check-update').click();
         await wait(() => document.getElementById('update-dialog').open);
         assert(!document.getElementById('update-notes').querySelector('script') && document.getElementById('update-notes').textContent.includes('<script>'), 'update notes render as text, never executable markup');
@@ -73,6 +84,25 @@
         if (theme.platform === 'windows') {
             document.getElementById('open-search').click();
             assert(!document.getElementById('search').classList.contains('hidden'), 'compact search button expands the search field');
+            const field = document.getElementById('query'), search = document.getElementById('search');
+            const themeBeforeSearchTest = document.documentElement.dataset.theme;
+            for (const mode of ['light', 'dark']) {
+                document.documentElement.dataset.theme = mode;
+                field.focus();
+                const outer = search.getBoundingClientRect(), inner = field.getBoundingClientRect();
+                const submit = search.querySelector('button').getBoundingClientRect();
+                const styles = getComputedStyle(field);
+                assert(styles.outlineStyle === 'none' && styles.boxShadow === 'none' && inner.top >= outer.top && inner.bottom <= outer.bottom && inner.right <= submit.left && submit.bottom <= outer.bottom,
+                    mode + ' search focus stays inside one surface without overlapping the submit button');
+                const focusStyle = getComputedStyle(search);
+                assert(focusStyle.borderBottomWidth === '2px' && focusStyle.borderBottomStyle === 'solid' && focusStyle.borderBottomColor !== 'rgba(0, 0, 0, 0)', mode + ' search retains a visible focus indicator');
+            }
+            document.documentElement.dataset.theme = themeBeforeSearchTest;
+            const platformBeforeSearchTest = document.documentElement.dataset.platform;
+            document.documentElement.dataset.platform = 'macos';
+            field.focus();
+            assert(getComputedStyle(search).borderBottomWidth === '2px' && getComputedStyle(search).borderBottomStyle === 'solid', 'macOS CSS cascade retains the search focus indicator (not a Mac runtime test)');
+            document.documentElement.dataset.platform = platformBeforeSearchTest;
             document.getElementById('open-search').click();
             assert(document.getElementById('search').classList.contains('hidden'), 'search field collapses back into the toolbar');
         }
@@ -122,6 +152,6 @@
         }
         await window.__TAURI_INTERNALS__.invoke('desktop', { operation: 'smoke-report', args: [{ passed: true, checks }] });
     } catch (error) {
-        await window.__TAURI_INTERNALS__.invoke('desktop', { operation: 'smoke-report', args: [{ passed: false, checks, error: String(error) }] });
+        await window.__TAURI_INTERNALS__.invoke('desktop', { operation: 'smoke-report', args: [{ passed: false, checks, error: String(error), postcard: {exists:!!document.getElementById('whats-new'),open:document.getElementById('whats-new')?.open,seen:localStorage.getItem('wbsplash.seenRelease'),version:document.getElementById('app-version')?.textContent} }] });
     }
 })();
