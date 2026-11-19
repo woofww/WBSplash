@@ -337,7 +337,7 @@ mod tests {
     }
     #[test]
     fn atomic_failure_preserves_original_and_cleans_temporary() {
-        let root = tempfile::tempdir().unwrap();
+        let root = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
         let dir = root.path().join("existing");
         fs::create_dir(&dir).unwrap();
         fs::write(dir.join("original"), b"keep").unwrap();
@@ -347,7 +347,7 @@ mod tests {
     }
     #[test]
     fn saves_replace_bytes_and_reserve_unique_unicode_names() {
-        let root = tempfile::tempdir().unwrap();
+        let root = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
         let one = reserve(root.path(), "原图 test.jpg").unwrap();
         atomic_write(&one, b"first").unwrap();
         let two = reserve(root.path(), "原图 test.jpg").unwrap();
@@ -358,7 +358,7 @@ mod tests {
     }
     #[test]
     fn clearing_only_recognizes_managed_files() {
-        let root = tempfile::tempdir().unwrap();
+        let root = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
         let managed = root.path().join(format!("{}.json", "a".repeat(64)));
         fs::write(managed, b"cache").unwrap();
         for name in ["connection.bin", "photo.jpg", "library.json"] {
@@ -369,7 +369,7 @@ mod tests {
     }
     #[test]
     fn scan_is_recursive_and_bounded() {
-        let root = tempfile::tempdir().unwrap();
+        let root = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
         fs::create_dir(root.path().join("Child")).unwrap();
         fs::write(root.path().join("a.JPG"), b"image").unwrap();
         fs::write(root.path().join("Child/b.webp"), b"image").unwrap();
@@ -380,7 +380,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn cache_rejects_junction_and_protects_target() {
-        let root = tempfile::tempdir().unwrap();
+        let root = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
         let outside = root.path().join("Outside");
         fs::create_dir(&outside).unwrap();
         fs::write(outside.join(format!("{}.json", "a".repeat(64))), b"keep").unwrap();
@@ -397,5 +397,18 @@ mod tests {
         assert!(ensure_dir(&link.join("Child")).is_err());
         assert_eq!(fs::read_dir(&outside).unwrap().count(), 1);
         fs::remove_dir(link).unwrap();
+    }
+    #[cfg(unix)]
+    #[test]
+    fn cache_rejects_symlink_and_protects_target() {
+        let root = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+        let outside = root.path().join("Outside");
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join(format!("{}.json", "a".repeat(64))), b"keep").unwrap();
+        let link = root.path().join("Link");
+        std::os::unix::fs::symlink(&outside, &link).unwrap();
+        assert!(clear_cache(&link, false).is_err());
+        assert!(ensure_dir(&link.join("Child")).is_err());
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 1);
     }
 }

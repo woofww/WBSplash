@@ -123,7 +123,7 @@ mod tests {
     use super::*;
     #[test]
     fn real_decode_cache_and_clear_preserve_source() {
-        let root = tempfile::tempdir().unwrap();
+        let root = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
         let file = root.path().join("照片.png");
         image::RgbImage::new(1200, 800).save(&file).unwrap();
         let original = fs::read(&file).unwrap();
