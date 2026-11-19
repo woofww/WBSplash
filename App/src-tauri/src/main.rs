@@ -100,11 +100,16 @@ fn theme(window: &tauri::WebviewWindow) -> Value {
         .map(|t| t == tauri::Theme::Dark)
         .unwrap_or(false);
     #[allow(unused_mut)]
+    #[cfg(not(target_os = "macos"))]
     let mut accent = "#0067c0".to_string();
     #[allow(unused_mut)]
+    #[cfg(not(target_os = "macos"))]
     let mut reduced = false;
     #[allow(unused_mut)]
+    #[cfg(not(target_os = "macos"))]
     let mut material = "solid";
+    #[cfg(target_os = "macos")]
+    let (accent, reduced, material) = macos::appearance(window);
     #[cfg(windows)]
     {
         use winreg::{enums::HKEY_CURRENT_USER, RegKey};
@@ -152,10 +157,6 @@ fn theme(window: &tauri::WebviewWindow) -> Value {
                 .get_value::<String, _>("MinAnimate")
                 .is_ok_and(|v| v == "0");
         }
-    }
-    #[cfg(target_os = "macos")]
-    {
-        (accent, reduced, material) = macos::appearance(window);
     }
     let linear = |i| {
         let c = u8::from_str_radix(&accent[i..i + 2], 16).unwrap_or(0) as f64 / 255.;
