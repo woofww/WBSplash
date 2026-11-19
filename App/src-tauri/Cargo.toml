@@ -1,9 +1,9 @@
 [package]
 name = "wbsplash"
-version = "0.1.0"
+version = "0.2.0"
 description = "A quiet desktop photo gallery"
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.90"
 
 [features]
 native-smoke = ["tauri/custom-protocol"]
@@ -19,11 +19,12 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 tokio = { version = "1", features = ["sync"] }
 rfd = "0.15"
 keyring = { version = "3", features = ["windows-native", "apple-native"] }
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "bmp"] }
 sha2 = "0.10"
 url = "2"
 tempfile = "3"
 open = "5"
+tauri-plugin-updater = "2.12.0"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"

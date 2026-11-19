@@ -2,6 +2,12 @@ import './style.css';
 import './fluent.css';
 import './macos.css';
 import './desktop';
+import { mountLazyImages } from './lazy-images';
+import { networkNotice } from './network-notice';
+import { mountScrollLoading } from './scroll-loading';
+import { displayImage } from './display-image';
+import { imageTransform } from './motion';
+import { mountUpdater } from './updater';
 import appIcon from '../assets/icon.svg?url';
 type Photo = {
     id: string;
@@ -32,6 +38,7 @@ type SystemTheme = {
     accent: string;
     onAccent: string;
     reducedMotion: boolean;
+    material?: 'acrylic' | 'solid';
 };
 type Connection = {
     configured: boolean;
@@ -60,6 +67,12 @@ declare global {
                 missing: number;
             }>;
             localPreview(id: string): Promise<string>;
+            wallpaper(id: string): Promise<void>;
+            windowControl(action: 'minimize' | 'maximize' | 'close' | 'drag'): Promise<boolean>;
+            updateVersion(): Promise<string>;
+            checkUpdate(): Promise<{ available: boolean; version: string; notes?: string }>;
+            installUpdate(): Promise<void>;
+            onUpdateProgress(callback: (progress: {received?: number; total?: number; stage?: string}) => void): () => void;
             save(id: string, saveAs?: boolean): Promise<{
                 canceled: boolean;
                 bytes?: number;
@@ -100,31 +113,58 @@ document.querySelector('#app')!.innerHTML = `
 <dialog id="preferences" class="sheet" aria-labelledby="settings-title"><div class="sheet-heading"><h2 id="settings-title">连接设置</h2><button id="close-settings" class="icon" aria-label="关闭设置">${icon('close')}</button></div><p>连接 Unsplash，发现更多摄影作品。</p><form id="key-form"><label for="key">Access Key</label><input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴你的 Access Key"><p class="hint">密钥仅在本机使用，保存到系统凭据库。无需 Secret Key。</p><div class="row"><button id="connect" class="primary" type="submit">保存并连接</button><button id="forget" class="quiet" type="button">移除密钥</button></div></form><p id="connection-status" role="status" aria-live="polite"></p></dialog>
 <dialog id="storage" class="sheet" aria-labelledby="storage-title"><div class="sheet-heading"><h2 id="storage-title">缓存与存储</h2><button id="close-cache" class="icon" aria-label="关闭缓存管理">${icon('close')}</button></div><p>把空间留给喜欢的照片。</p><div class="storage-total"><span>可清理缓存</span><strong id="cache-total">正在读取…</strong></div><div class="storage-row"><span>本地缩略图与预览缓存</span><span id="image-size">—</span></div><div class="storage-row"><span>图库请求缓存</span><span id="metadata-size">—</span></div><p class="hint">清理应用生成的图片预览和图库请求数据，源图、已保存照片与连接密钥保留。系统 WebView 的网络缓存由系统管理，不计入此处。</p><button id="clear-cache" class="primary" disabled>清理缓存</button><p id="cache-status" role="status" aria-live="polite"></p></dialog>`;
 const api = window.desktop;
+const toolbar = document.querySelector<HTMLElement>('.toolbar')!;
+document.querySelector('.tools')!.insertAdjacentHTML('afterbegin', `<button id="open-search" class="icon" title="搜索照片" aria-label="搜索照片" aria-expanded="false">${icon('search')}</button>`);
+let searchOpen = false;
+$('open-search').onclick = () => { searchOpen = !searchOpen; if (section !== 'online') switchSection('online'); else paint(); $('open-search').setAttribute('aria-expanded', String(searchOpen)); if (searchOpen) $('query').focus(); };
+toolbar.insertAdjacentHTML('beforeend', '<div class="window-controls"><button id="window-minimize" aria-label="最小化" title="最小化"><svg viewBox="0 0 16 16"><path d="M3 8h10"/></svg></button><button id="window-maximize" aria-label="最大化或还原" title="最大化或还原"><svg viewBox="0 0 16 16"><rect x="3.5" y="3.5" width="9" height="9"/></svg></button><button id="window-close" aria-label="关闭窗口" title="关闭"><svg viewBox="0 0 16 16"><path d="m3 3 10 10M13 3 3 13"/></svg></button></div>');
+for (const action of ['minimize', 'maximize', 'close'] as const) $('window-' + action).onclick = () => { void api.windowControl(action).catch(e => status(errorText(e), true)); };
+toolbar.onmousedown = event => { if (event.button === 0 && event.detail === 1 && document.documentElement.dataset.platform === 'windows' && !(event.target as HTMLElement).closest('button,input,nav')) void api.windowControl('drag').catch(console.error); };
+toolbar.ondblclick = event => { if (document.documentElement.dataset.platform === 'windows' && !(event.target as HTMLElement).closest('button,input,nav')) void api.windowControl('maximize').catch(console.error); };
+let autoLoad = true;
+let saveData = true;
+try { saveData = localStorage.getItem('wbsplash.saveData') !== 'false'; } catch {}
+try { autoLoad = localStorage.getItem('wbsplash.autoLoad') !== 'false'; } catch { /* Storage may be unavailable. */ }
+$('preferences').insertAdjacentHTML('beforeend', '<div class="browse-setting"><div><strong>滚动自动加载</strong><p class="hint" id="auto-load-hint">接近底部时加载下一页。关闭后点击“继续浏览”，缩略图仍按需加载。</p></div><input id="auto-load" type="checkbox" role="switch" aria-label="滚动自动加载" aria-describedby="auto-load-hint"></div>');
+const autoLoadInput = $<HTMLInputElement>('auto-load');
+autoLoadInput.checked = autoLoad;
+const scrollLoading = mountScrollLoading($('more').parentElement!, () => autoLoad, () => section === 'online' && hasMore && !loading && page < 100, () => load(true));
+autoLoadInput.onchange = () => { autoLoad = autoLoadInput.checked; try { localStorage.setItem('wbsplash.autoLoad', String(autoLoad)); } catch {} scrollLoading.resume(); };
+$('preferences').insertAdjacentHTML('beforeend', '<div class="browse-setting"><div><strong>省流量预览</strong><p class="hint" id="save-data-hint">使用较小的在线缩略图和预览图。保存及设置壁纸仍使用原图。</p></div><input id="save-data" type="checkbox" role="switch" aria-label="省流量预览" aria-describedby="save-data-hint"></div>');
+$<HTMLInputElement>('save-data').checked = saveData;
+$('save-data').onchange = () => { saveData = $<HTMLInputElement>('save-data').checked; try { localStorage.setItem('wbsplash.saveData', String(saveData)); } catch {} if (section === 'online') paint(); };
+$('save').insertAdjacentHTML('beforebegin', '<button id="wallpaper" class="quiet">设为桌面壁纸</button>');
 let activeGroup: Group | null = null;
 let section: 'online' | 'local' = 'online', onlinePhotos: Photo[] = [], localPhotos: Photo[] = [], page = 1, hasMore = false, query = '', requestId = 0, loading = false, selected = -1, origin: HTMLElement | null = null, openingRect: DOMRect | undefined, transition: Animation | undefined, closing = false, previewToken = 0, saving = false;
 const photos = () => section === 'online' ? onlinePhotos : localPhotos;
 const errorText = (e: unknown) => String(e instanceof Error ? e.message : e);
 const bytes = (n: number) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`;
 function status(text: string, error = false) { $('status').textContent = text; $('status').className = error ? 'error' : ''; }
-function paint() {
+let imageLoader: ReturnType<typeof mountLazyImages> | undefined;
+function paint(append = false) {
+    if (!append) imageLoader?.();
     const list = photos();
     $('online').classList.toggle('selected', section === 'online' && !activeGroup);
     $('topics').classList.toggle('selected', section === 'online' && activeGroup?.kind === 'topic');
     $('group-title').classList.toggle('hidden', section !== 'online' || !activeGroup);
     $('group-title').textContent = activeGroup?.title || '';
     $('local').classList.toggle('selected', section === 'local');
-    $('search').classList.toggle('hidden', section === 'local');
+    $('search').classList.toggle('hidden', section === 'local' || (document.documentElement.dataset.platform === 'windows' && !searchOpen));
     $('local-commands').classList.toggle('hidden', section === 'online');
     $('more').classList.toggle('hidden', section === 'local' || !hasMore);
     $('count').textContent = list.length ? `${list.length} 张作品` : '';
-    $('grid').innerHTML = list.map((p, i) => `<article><button class="photo" data-index="${i}" aria-label="预览 ${escape(p.title)}"><img src="${escape(p.thumb)}" alt="${escape(p.title)}" loading="lazy" style="background:${p.color}"><span class="view-hint">查看照片</span></button><div class="caption"><span title="${escape(p.title)}">${escape(p.title)}</span><span>${credit(p, i)}</span></div></article>`).join('');
+    const start = append ? $('grid').children.length : 0;
+    const cards = list.slice(start).map((p, offset) => { const i = start + offset; return `<article><button class="photo" data-index="${i}" aria-label="预览 ${escape(p.title)}" style="background:${p.color}"><img data-src="${escape(p.local ? p.thumb : displayImage(p.thumb, false, saveData))}" data-alt="${escape(p.title)}" alt="" loading="eager" decoding="async"><span class="view-hint">查看照片</span></button><div class="caption"><span title="${escape(p.title)}">${escape(p.title)}</span><span>${credit(p, i)}</span></div></article>`; }).join('');
+    if (append) $('grid').insertAdjacentHTML('beforeend', cards); else $('grid').innerHTML = cards;
     $('empty').classList.toggle('hidden', list.length > 0 || loading);
     $('empty').innerHTML = section === 'local' ? '<h2>你的照片，也值得好好看。</h2><p>打开一个图片文件夹，包含子目录；也可单独添加文件。</p>' : '<h2>下一片风景，等你发现。</h2><p>配置连接后开始浏览，也可以先添加本地照片。</p>';
-    $('grid').querySelectorAll<HTMLImageElement>('img').forEach(img => img.onerror = () => { img.classList.add('image-failed'); img.alt = '照片加载失败，请检查网络或重新打开'; });
+    if (append && imageLoader) imageLoader.observe(); else imageLoader = mountLazyImages($('grid'));
 }
 async function load(append = false, refresh = false) {
+    if (append && (loading || !hasMore || section !== 'online')) return;
     const token = ++requestId;
     loading = true;
+    if (!append) scrollLoading.resume();
     status(append ? '正在加载下一组…' : '正在寻找下一片风景…');
     ($('more') as HTMLButtonElement).disabled = true;
     try {
@@ -133,17 +173,20 @@ async function load(append = false, refresh = false) {
             return;
         page = append ? page + 1 : 1;
         onlinePhotos = append ? [...onlinePhotos, ...result.photos.filter(p => !onlinePhotos.some(old => old.id === p.id))] : result.photos;
-        hasMore = result.hasMore;
+        hasMore = result.hasMore && page < 100;
         status(result.cached ? '已显示最近浏览的图库' : '摄影作品来自 Unsplash');
     }
     catch (e) {
-        if (token === requestId)
+        if (token === requestId) {
+            scrollLoading.pause();
             status(errorText(e), true);
+            showNetworkFailure(errorText(e), () => void load(append, true));
+        }
     }
     finally {
         if (token === requestId) {
             loading = false;
-            paint();
+            paint(append);
             ($('more') as HTMLButtonElement).disabled = false;
         }
     }
@@ -192,7 +235,7 @@ $('online').onclick = () => { if (activeGroup) {
 } switchSection('online'); };
 $('local').onclick = () => switchSection('local');
 $('search').onsubmit = e => { e.preventDefault(); query = ($('query') as HTMLInputElement).value.trim(); activeGroup = null; onlinePhotos = []; page = 1; hasMore = false; paint(); void load(false, true); };
-$('more').onclick = () => void load(true);
+$('more').onclick = () => { void load(true); };
 $('import').onclick = async () => { if (localBusy) return; localControls(true); try {
     const imported = await api.importLocal();
     if (imported.length) localGeneration++;
@@ -217,8 +260,22 @@ $('grid').onclick = e => { const author = (e.target as HTMLElement).closest<HTML
 const modal = $<HTMLDialogElement>('preview'), large = $<HTMLImageElement>('large');
 function frame() { const ratio = large.naturalWidth / large.naturalHeight || 1.5; const w = Math.min(860, innerWidth - 72, (innerHeight - 190) * ratio); return { width: w, height: w / ratio, left: (innerWidth - w) / 2, top: 52 + (innerHeight - 190 - w / ratio) / 2 }; }
 function fit() { const f = frame(); Object.assign(large.style, { width: f.width + 'px', height: f.height + 'px', left: f.left + 'px', top: f.top + 'px' }); }
-function animate(reverse = false) { if (document.documentElement.dataset.motion === 'reduced' || matchMedia('(prefers-reduced-motion: reduce)').matches || !openingRect)
-    return Promise.resolve(); const f = frame(); const rect = origin?.isConnected ? origin.getBoundingClientRect() : openingRect; const tiny = { left: rect.left + 'px', top: rect.top + 'px', width: rect.width + 'px', height: rect.height + 'px', borderRadius: '10px' }; const full = { left: f.left + 'px', top: f.top + 'px', width: f.width + 'px', height: f.height + 'px', borderRadius: '6px' }; transition?.cancel(); transition = large.animate(reverse ? [full, tiny] : [tiny, full], { duration: reverse ? 220 : 320, easing: 'cubic-bezier(.2,.75,.2,1)', fill: 'forwards' }); return transition.finished.catch(() => { }); }
+async function animate(reverse = false) {
+    if (document.documentElement.dataset.motion === 'reduced' || matchMedia('(prefers-reduced-motion: reduce)').matches || !openingRect) return;
+    const f = frame(), current = large.getBoundingClientRect();
+    const rect = origin?.isConnected ? origin.getBoundingClientRect() : openingRect;
+    const tiny = imageTransform(rect, f);
+    const from = reverse ? imageTransform(current, f) : tiny;
+    transition?.cancel();
+    large.style.transformOrigin = '0 0';
+    const animation = large.animate([{ transform: from }, { transform: reverse ? tiny : 'none' }], {
+        duration: reverse ? 200 : 280,
+        easing: getComputedStyle(document.documentElement).getPropertyValue('--ease-out').trim(), fill: 'forwards'
+    });
+    transition = animation;
+    await animation.finished.catch(() => {});
+    if (!reverse && transition === animation) { animation.cancel(); large.style.transform = ''; }
+}
 async function openPhoto(index: number, button?: HTMLElement) {
     if (closing || index < 0 || index >= photos().length)
         return;
@@ -246,14 +303,19 @@ async function openPhoto(index: number, button?: HTMLElement) {
     if (first)
         modal.showModal();
     try {
-        const src = p.local ? await api.localPreview(p.id) : p.preview;
+        const src = p.local ? await api.localPreview(p.id) : displayImage(p.preview, true, saveData);
         if (token !== previewToken || !modal.open)
             return;
-        large.onload = () => { if (token !== previewToken)
-            return; fit(); large.style.opacity = '1'; $('preview-status').textContent = ''; if (first)
-            void animate(); };
-        large.onerror = () => { if (token === previewToken)
-            $('preview-status').textContent = '照片加载失败，请检查网络后重新打开。'; };
+        large.onload = async () => {
+            try { await large.decode(); } catch { if (token === previewToken) large.onerror?.(new Event('error')); return; }
+            if (token !== previewToken || !modal.open) return;
+            fit(); large.style.opacity = '1'; $('preview-status').textContent = '';
+            if (first) void animate();
+        };
+        large.onerror = () => { if (token === previewToken) {
+            $('preview-status').textContent = '照片加载失败，请检查网络后重新打开。';
+            if (!p.local) showNetworkFailure('照片加载失败', () => void openPhoto(index));
+        } };
         large.src = src;
     }
     catch (e) {
@@ -263,8 +325,9 @@ async function openPhoto(index: number, button?: HTMLElement) {
 }
 async function closePhoto() { if (closing || !modal.open)
     return; closing = true; previewToken++; if (large.style.opacity === '1')
-    await animate(true); transition?.cancel(); modal.close(); selected = -1; closing = false; origin?.focus({ preventScroll: true }); }
+    await animate(true); transition?.cancel(); modal.close(); large.removeAttribute('src'); selected = -1; closing = false; origin?.focus({ preventScroll: true }); }
 $('close-preview').onclick = () => void closePhoto();
+modal.addEventListener('close', () => scrollLoading.check());
 modal.oncancel = e => { e.preventDefault(); void closePhoto(); };
 modal.onkeydown = e => { if (e.key === 'ArrowLeft' && !saving)
     void openPhoto(selected - 1); if (e.key === 'ArrowRight' && !saving)
@@ -283,6 +346,7 @@ async function savePhoto(saveAs = false) { if (saving || selected < 0)
 }
 catch (e) {
     $('save-status').textContent = errorText(e);
+    showNetworkFailure(errorText(e), () => { if (photos()[selected]?.id === id) void savePhoto(saveAs); });
 }
 finally {
     saving = false;
@@ -290,6 +354,16 @@ finally {
 } }
 $('save').onclick = () => void savePhoto();
 $('save-as').onclick = () => void savePhoto(true);
+$('wallpaper').onclick = async () => {
+    if (saving || selected < 0) return;
+    saving = true;
+    const id = photos()[selected].id, button = $<HTMLButtonElement>('wallpaper');
+    button.disabled = true;
+    $('save-status').textContent = '正在准备原图并设置桌面壁纸…';
+    try { await api.wallpaper(id); if (modal.open) $('save-status').textContent = '已设为桌面壁纸，原图保留在 图片 / WBSplash。'; }
+    catch (e) { $('save-status').textContent = errorText(e); showNetworkFailure(errorText(e), () => { if (photos()[selected]?.id === id) button.click(); }); }
+    finally { saving = false; button.disabled = false; }
+};
 let dragY: number | undefined;
 large.onpointerdown = e => { if (e.button !== 0 || closing)
     return; transition?.cancel(); dragY = e.clientY; large.setPointerCapture(e.pointerId); };
@@ -302,18 +376,29 @@ large.onpointercancel = () => { dragY = undefined; large.style.transform = ''; }
 window.onresize = () => { transition?.cancel(); if (modal.open)
     fit(); };
 const preferences = $<HTMLDialogElement>('preferences');
-$('settings').onclick = async () => { preferences.showModal(); try {
+preferences.addEventListener('close', () => scrollLoading.check());
+let keyConfigured = false;
+function showConnection(configured: boolean) {
+    keyConfigured = configured;
+    const input = $<HTMLInputElement>('key');
+    input.value = configured ? '••••••••••••' : '';
+    input.disabled = configured;
+    $<HTMLButtonElement>('connect').disabled = configured;
+    $('connect').textContent = configured ? '密钥已导入' : '保存并连接';
+    $<HTMLButtonElement>('forget').disabled = !configured;
+    $('connection-status').textContent = configured ? '已导入 · •••••••••••• · 保存在本机系统凭据库。更换前请先移除。' : '尚未配置 Access Key。';
+}
+$('settings').onclick = async () => { preferences.showModal(); $<HTMLInputElement>('key').disabled = true; $<HTMLButtonElement>('connect').disabled = true; try {
     const c = await api.connection();
-    $('connection-status').textContent = c.configured ? '本机已配置密钥。密钥有效性以实际请求结果为准。' : '尚未配置 Access Key。';
+    showConnection(c.configured);
 }
 catch (e) {
     $('connection-status').textContent = errorText(e);
 } };
 $('close-settings').onclick = () => preferences.close();
-$('key-form').onsubmit = async (e) => { e.preventDefault(); const input = $<HTMLInputElement>('key'), btn = $<HTMLButtonElement>('connect'); btn.disabled = true; try {
+$('key-form').onsubmit = async (e) => { e.preventDefault(); if (keyConfigured) return; const input = $<HTMLInputElement>('key'), btn = $<HTMLButtonElement>('connect'); btn.disabled = true; try {
     await api.setKey(input.value);
-    input.value = '';
-    $('connection-status').textContent = '密钥已保存到系统凭据库。';
+    showConnection(true);
     preferences.close();
     section = 'online';
     paint();
@@ -323,10 +408,11 @@ catch (e) {
     $('connection-status').textContent = errorText(e);
 }
 finally {
-    btn.disabled = false;
+    btn.disabled = keyConfigured;
 } };
 $('forget').onclick = async () => { try {
     await api.clearKey();
+    showConnection(false);
     $('connection-status').textContent = '密钥已移除。';
 }
 catch (e) {
@@ -371,6 +457,7 @@ async function showCollections() { collectionDialog.showModal(); $('collection-s
 }
 catch (e) {
     $('collection-status').textContent = errorText(e);
+    showNetworkFailure(errorText(e), () => void showCollections());
 } }
 $('collections').onclick = () => void showCollections();
 $('close-collection').onclick = () => collectionDialog.close();
@@ -385,6 +472,7 @@ $('collection-form').onsubmit = async (e) => { e.preventDefault(); const button 
 }
 catch (e) {
     $('collection-status').textContent = errorText(e);
+    showNetworkFailure(errorText(e), () => $<HTMLFormElement>('collection-form').requestSubmit());
 }
 finally {
     button.disabled = false;
@@ -404,6 +492,7 @@ async function getTopics() { if (topicsBusy)
 }
 catch (e) {
     $('topic-status').textContent = errorText(e);
+    showNetworkFailure(errorText(e), () => void getTopics());
 }
 finally {
     topicsBusy = false;
@@ -424,12 +513,28 @@ $('topic-list').onclick = e => { const button = (e.target as HTMLElement).closes
     topicDialog.close();
     browseGroup({ kind: 'topic', ...topic });
 } };
-function applyTheme(theme: SystemTheme) { const root = document.documentElement; if (theme.platform) root.dataset.platform = theme.platform; root.dataset.theme = theme.dark ? 'dark' : 'light'; root.dataset.motion = theme.reducedMotion ? 'reduced' : 'normal'; root.style.setProperty('--accent', theme.accent); root.style.setProperty('--on-accent', theme.onAccent); root.style.colorScheme = theme.dark ? 'dark' : 'light'; }
+document.querySelector('#app')!.insertAdjacentHTML('beforeend', `<dialog id="network-dialog" class="sheet network-sheet" aria-labelledby="network-heading" aria-describedby="network-description"><div class="network-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8a15 15 0 0 1 18 0M6 12a10 10 0 0 1 8-2M9 16a5 5 0 0 1 4-1M3 3l18 18"></path><circle cx="12" cy="20" r="1"></circle></svg></div><h2 id="network-heading">暂时连接不上远方</h2><p id="network-description"></p><p id="network-detail" class="hint"></p><div class="network-actions"><button id="network-later" class="quiet">稍后</button><button id="network-retry" class="primary">重试</button></div></dialog>`);
+const networkDialog = $<HTMLDialogElement>('network-dialog');
+let networkRetry: (() => void) | null = null;
+function showNetworkFailure(message: string, retry: () => void) {
+    const description = networkNotice(message);
+    if (!description) return;
+    networkRetry = retry;
+    $('network-description').textContent = description;
+    $('network-detail').textContent = message;
+    if (!networkDialog.open) networkDialog.showModal();
+}
+$('network-later').onclick = () => networkDialog.close();
+$('network-retry').onclick = () => { const retry = networkRetry; networkDialog.close(); retry?.(); };
+networkDialog.onclose = () => { if (!networkDialog.open) networkRetry = null; };
+window.addEventListener('offline', () => { if (section === 'online') showNetworkFailure('网络暂时不可用', () => void load(false, true)); });
+function applyTheme(theme: SystemTheme) { const root = document.documentElement; if (theme.platform) root.dataset.platform = theme.platform; root.dataset.material = theme.material || 'solid'; root.dataset.theme = theme.dark ? 'dark' : 'light'; root.dataset.motion = theme.reducedMotion ? 'reduced' : 'normal'; root.style.setProperty('--accent', theme.accent); root.style.setProperty('--on-accent', theme.onAccent); root.style.colorScheme = theme.dark ? 'dark' : 'light'; $('search').classList.toggle('hidden', section === 'local' || (theme.platform === 'windows' && !searchOpen)); }
 paint();
 if (!api) {
     status('请从 WBSplash 桌面应用打开此界面，浏览器预览无法访问系统功能。', true);
 }
 else {
+    mountUpdater(api);
     void api.theme().then(applyTheme).catch(e => status(errorText(e), true));
     api.onTheme(applyTheme);
     api.onCommand(command => { if (command === 'directory') { switchSection('local'); $('directory').click(); } else if (command === 'settings') $('settings').click(); else if (command === 'save' && modal.open) void savePhoto(); else if (command === 'save-as' && modal.open) void savePhoto(true); });
@@ -439,4 +544,3 @@ else {
         status('还未连接 Unsplash。点击右上角连接设置，或先浏览本地照片。');
     } }).catch(e => status(errorText(e), true));
 }
-

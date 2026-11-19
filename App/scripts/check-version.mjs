@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+const root = new URL('../', import.meta.url);
+const json = async path => JSON.parse(await readFile(new URL(path, root), 'utf8'));
+const pkg = await json('package.json'), lock = await json('package-lock.json'), config = await json('src-tauri/tauri.conf.json');
+const cargo = await readFile(new URL('src-tauri/Cargo.toml', root), 'utf8');
+assert.equal(pkg.version, config.version, 'frontend and native app versions differ');
+assert.equal(lock.version, pkg.version, 'lockfile version differs');
+assert.equal(lock.packages[''].version, pkg.version, 'root lock package version differs');
+assert.equal(cargo.match(/^version\s*=\s*"([^"]+)"/m)?.[1], pkg.version, 'Cargo version differs');
+if (process.env.GITHUB_REF?.startsWith('refs/tags/')) assert.equal(process.env.GITHUB_REF, 'refs/tags/v' + pkg.version, 'release tag differs from app version');
+console.log(`Version ${pkg.version} is consistent`);

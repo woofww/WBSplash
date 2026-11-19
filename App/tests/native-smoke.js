@@ -14,9 +14,13 @@
         const thumb = document.querySelector('#grid img');
         await wait(() => thumb.complete && thumb.naturalWidth > 0);
         assert(thumb.src.includes('asset.localhost') || thumb.src.startsWith('asset:'), 'thumbnail loads through the scoped asset protocol');
+        assert(thumb.dataset.imageState === 'loaded', 'viewport thumbnail scheduler completes in the real WebView');
         document.querySelector('#grid .photo').click();
         await wait(() => document.getElementById('large').style.opacity === '1');
         assert(document.getElementById('large').naturalWidth === 1200, 'real WebView preview decodes the original aspect ratio');
+        const zoom = document.getElementById('large').getAnimations().find(animation => animation.effect?.getKeyframes().some(frame => 'transform' in frame));
+        if (zoom) assert(zoom.effect.getKeyframes().every(frame => !('width' in frame) && !('left' in frame)), 'preview zoom uses transform instead of animating layout');
+        assert(getComputedStyle(document.documentElement).scrollbarWidth === 'none', 'immersive scrolling hides the scrollbar without disabling scrolling');
         document.getElementById('save').click();
         await wait(() => document.getElementById('save-status').textContent.includes('已保存'));
         checks.push('renderer invokes native save successfully');
@@ -25,6 +29,17 @@
         assert(document.activeElement.classList.contains('photo'), 'closing preview restores gallery focus');
         await window.desktop.setKey('native-smoke-fixture-key-1234');
         assert((await window.desktop.connection()).configured, 'system credential storage accepts a key');
+        let blocked = false;
+        try { await window.desktop.setKey('another-smoke-key-12345678'); } catch { blocked = true; }
+        assert(blocked, 'native bridge rejects replacing an existing key');
+        document.getElementById('settings').click();
+        await wait(() => document.getElementById('key').disabled && document.getElementById('key').value.includes('••••'));
+        assert(document.getElementById('connect').disabled && !document.getElementById('key').value.includes('fixture'), 'settings masks the key and disables duplicate import');
+        const auto = document.getElementById('auto-load'), dataSaver = document.getElementById('save-data');
+        auto.checked = false; auto.dispatchEvent(new Event('change'));
+        assert(localStorage.getItem('wbsplash.autoLoad') === 'false', 'automatic pagination switch is persisted');
+        assert(dataSaver.checked, 'data saving preview is enabled by default');
+        document.getElementById('close-settings').click();
         const before = await window.desktop.cacheStats();
         assert(before.images > 0, 'cache statistics report generated image bytes');
         const cleared = await window.desktop.clearCache();
@@ -34,6 +49,77 @@
         assert(!(await window.desktop.connection()).configured, 'credential removal succeeds');
         const theme = await window.desktop.theme();
         assert(['windows', 'macos'].includes(theme.platform) && /^#[a-f0-9]{6}$/i.test(theme.accent), 'native theme bridge returns system theme data');
+        const appVersion = await window.desktop.updateVersion();
+        await wait(() => document.getElementById('app-version').textContent === 'v' + appVersion);
+        assert(/^\d+\.\d+\.\d+/.test(appVersion), 'native updater reports the release version consistently');
+        const originalUpdateCheck = window.desktop.checkUpdate, originalInstall = window.desktop.installUpdate;
+        window.desktop.checkUpdate = async () => ({available:true,version:'0.2.1',notes:'<script>untrusted release notes</script>'});
+        window.desktop.installUpdate = async () => { throw Error('fixture: signature rejected'); };
+        document.getElementById('settings').click();
+        await wait(() => document.getElementById('preferences').open);
+        document.getElementById('auto-update').checked = false;
+        document.getElementById('check-update').click();
+        await wait(() => document.getElementById('update-dialog').open);
+        assert(!document.getElementById('update-notes').querySelector('script') && document.getElementById('update-notes').textContent.includes('<script>'), 'update notes render as text, never executable markup');
+        document.getElementById('install-update').click();
+        await wait(() => document.getElementById('update-detail').textContent.includes('signature rejected'));
+        assert(!document.getElementById('install-update').disabled && document.getElementById('update-progress').classList.contains('hidden'), 'failed update restores retry controls without pretending installation succeeded');
+        document.getElementById('close-update').click();
+        document.getElementById('close-settings').click();
+        let devInstallBlocked = false;
+        try { await originalInstall(); } catch { devInstallBlocked = true; }
+        assert(devInstallBlocked, 'development builds cannot install an update');
+        window.desktop.checkUpdate = originalUpdateCheck; window.desktop.installUpdate = originalInstall;
+        if (theme.platform === 'windows') {
+            document.getElementById('open-search').click();
+            assert(!document.getElementById('search').classList.contains('hidden'), 'compact search button expands the search field');
+            document.getElementById('open-search').click();
+            assert(document.getElementById('search').classList.contains('hidden'), 'search field collapses back into the toolbar');
+        }
+        if (theme.platform === 'windows' && theme.material === 'acrylic') {
+            await wait(() => document.documentElement.dataset.material === 'acrylic');
+            assert(getComputedStyle(document.body).backgroundColor === 'rgba(0, 0, 0, 0)', 'renderer leaves the native Acrylic background transparent');
+        }
+        let invalidWallpaper = false;
+        try { await window.desktop.wallpaper('local-missing-fixture'); } catch { invalidWallpaper = true; }
+        assert(invalidWallpaper && document.getElementById('wallpaper'), 'wallpaper action rejects unavailable photos without changing the desktop');
+        const originalList = window.desktop.list;
+        let calls = 0, networkAvailable = false;
+        window.desktop.list = async () => { calls++; if (!networkAvailable) throw Error('无法连接 Unsplash，请检查网络后重试'); return { photos: [], hasMore: false, cached: false }; };
+        document.getElementById('online').click();
+        await wait(() => document.getElementById('network-dialog').open);
+        assert(calls === 1 && document.getElementById('network-description').textContent.includes('不会自动重复请求'), 'network popup offers a bounded manual retry');
+        document.getElementById('network-later').click();
+        assert(!document.getElementById('network-dialog').open && calls === 1, 'later dismisses the popup without repeating the request');
+        document.getElementById('online').click();
+        await wait(() => document.getElementById('network-dialog').open);
+        networkAvailable = true;
+        document.getElementById('network-retry').click();
+        await wait(() => calls === 3 && !document.getElementById('network-dialog').open);
+        assert(calls === 3, 'retry performs exactly one new request');
+        const fixture = (await window.desktop.localLibrary()).photos[0];
+        const requestedPages = [];
+        window.desktop.list = async (_query, number) => {
+            requestedPages.push(number);
+            return { photos: Array.from({ length: 18 }, (_, i) => ({ ...fixture, id: 'fixture-' + number + '-' + i })), hasMore: number < 2, cached: false };
+        };
+        document.getElementById('search').dispatchEvent(new Event('submit', { cancelable: true }));
+        await wait(() => document.querySelectorAll('#grid .photo').length === 18);
+        const firstCard = document.querySelector('#grid .photo');
+        window.scrollTo(0, document.body.scrollHeight);
+        await new Promise(resolve => setTimeout(resolve, 250));
+        assert(requestedPages.join(',') === '1', 'disabled scroll loading does not fetch the next page');
+        document.getElementById('settings').click();
+        await wait(() => document.getElementById('preferences').open);
+        auto.checked = true; auto.dispatchEvent(new Event('change'));
+        document.getElementById('close-settings').click();
+        await wait(() => document.querySelectorAll('#grid .photo').length === 36);
+        assert(requestedPages.join(',') === '1,2' && firstCard === document.querySelector('#grid .photo'), 'scroll loading requests page two once and retains existing image nodes');
+        window.desktop.list = originalList;
+        if (window.__WBSPLASH_VERIFY_UPDATE__) {
+            const result = await window.__TAURI_INTERNALS__.invoke('desktop', {operation:'smoke-verify-update', args:[]});
+            assert(result.signatureVerified && result.rejectsBadSignature && result.bytes > 0 && !result.installed, 'published package downloads without credentials, verifies its signature and rejects tampering without installing');
+        }
         await window.__TAURI_INTERNALS__.invoke('desktop', { operation: 'smoke-report', args: [{ passed: true, checks }] });
     } catch (error) {
         await window.__TAURI_INTERNALS__.invoke('desktop', { operation: 'smoke-report', args: [{ passed: false, checks, error: String(error) }] });

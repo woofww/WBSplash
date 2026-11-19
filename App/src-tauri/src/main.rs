@@ -2,6 +2,8 @@
 mod core;
 mod library;
 mod service;
+mod updates;
+mod wallpaper;
 
 use core::*;
 use library::{Group, Library, Local};
@@ -98,10 +100,40 @@ fn theme(window: &tauri::WebviewWindow) -> Value {
     let mut accent = "#0067c0".to_string();
     #[allow(unused_mut)]
     let mut reduced = false;
+    #[allow(unused_mut)]
+    let mut material = "solid";
     #[cfg(windows)]
     {
         use winreg::{enums::HKEY_CURRENT_USER, RegKey};
         let user = RegKey::predef(HKEY_CURRENT_USER);
+        let transparent = user
+            .open_subkey("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize")
+            .and_then(|k| k.get_value::<u32, _>("EnableTransparency"))
+            .unwrap_or(0)
+            == 1;
+        let high_contrast = user
+            .open_subkey("Control Panel\\Accessibility\\HighContrast")
+            .and_then(|k| k.get_value::<String, _>("Flags"))
+            .ok()
+            .and_then(|v| v.parse::<u32>().ok())
+            .is_none_or(|v| v & 1 != 0);
+        if transparent && !high_contrast {
+            let effects = tauri::utils::config::WindowEffectsConfig {
+                effects: vec![tauri::window::Effect::Acrylic],
+                color: Some(tauri::window::Color(
+                    if dark { 24 } else { 245 },
+                    if dark { 24 } else { 245 },
+                    if dark { 24 } else { 245 },
+                    150,
+                )),
+                ..Default::default()
+            };
+            if window.set_effects(effects).is_ok() {
+                material = "acrylic";
+            }
+        } else {
+            let _ = window.set_effects(None);
+        }
         if let Ok(dwm) = user.open_subkey("Software\\Microsoft\\Windows\\DWM") {
             if let Ok(value) = dwm.get_value::<u32, _>("AccentColor") {
                 accent = format!(
@@ -127,7 +159,7 @@ fn theme(window: &tauri::WebviewWindow) -> Value {
         }
     };
     let luminance = 0.2126 * linear(1) + 0.7152 * linear(3) + 0.0722 * linear(5);
-    json!({"platform": if cfg!(target_os = "macos") { "macos" } else { "windows" }, "dark": dark, "accent": accent, "onAccent": if luminance > 0.179 { "#000000" } else { "#ffffff" }, "reducedMotion": reduced})
+    json!({"platform": if cfg!(target_os = "macos") { "macos" } else { "windows" }, "dark": dark, "accent": accent, "onAccent": if luminance > 0.179 { "#000000" } else { "#ffffff" }, "reducedMotion": reduced, "material":material})
 }
 
 #[tauri::command]
@@ -141,10 +173,19 @@ async fn desktop(
         return Err("不受信任的请求".into());
     }
     match operation.as_str() {
+        #[cfg(feature = "native-smoke")]
+        "smoke-verify-update" if smoke_active() => updates::verify_published(&window).await,
+        "update-version" => Ok(json!(env!("CARGO_PKG_VERSION"))),
+        "check-update" => updates::check(&window, &window.state::<updates::Updates>()).await,
+        "install-update" => updates::install(&window, &window.state::<updates::Updates>()).await,
         "connection" => Ok(
             json!({"configured": !state.data.lock().map_err(io_error)?.key.is_empty(), "canStore": credential().is_ok()}),
         ),
         "set-key" => {
+            let mut data = state.data.lock().map_err(io_error)?;
+            if !data.key.is_empty() {
+                return Err("已导入密钥，请先移除后再更换".into());
+            }
             let candidate = arg(&args, 0)?.trim();
             if !(16..=200).contains(&candidate.len())
                 || !candidate
@@ -163,7 +204,7 @@ async fn desktop(
             {
                 return Err("系统凭据库未能正确保存密钥，请重试".into());
             }
-            state.data.lock().map_err(io_error)?.key = candidate.into();
+            data.key = candidate.into();
             Ok(json!(true))
         }
         "clear-key" => {
@@ -175,6 +216,23 @@ async fn desktop(
             Ok(json!(true))
         }
         "theme" => Ok(theme(&window)),
+        "window-control" => {
+            match arg(&args, 0)? {
+                "minimize" => window.minimize(),
+                "maximize" => {
+                    if window.is_maximized().map_err(io_error)? {
+                        window.unmaximize()
+                    } else {
+                        window.maximize()
+                    }
+                }
+                "close" => window.close(),
+                "drag" => window.start_dragging(),
+                _ => return Err("窗口操作无效".into()),
+            }
+            .map_err(io_error)?;
+            Ok(json!(window.is_maximized().unwrap_or(false)))
+        }
         "open-link" => {
             let url = external_url(arg(&args, 0)?)?;
             open::that(url).map_err(|_| "无法打开默认浏览器")?;
@@ -382,7 +440,8 @@ async fn desktop(
             .map_err(io_error)??;
             Ok(json!(path.to_string_lossy()))
         }
-        "save" => save(&window, &state, &args).await,
+        "save" => save(&window, &state, &args, false).await,
+        "wallpaper" => save(&window, &state, &args, true).await,
         "cache-stats" => {
             let _guard = state.cache.lock().await;
             Ok(
@@ -440,7 +499,12 @@ async fn desktop(
     }
 }
 
-async fn save(window: &tauri::WebviewWindow, state: &State, args: &[Value]) -> Result<Value> {
+async fn save(
+    window: &tauri::WebviewWindow,
+    state: &State,
+    args: &[Value],
+    as_wallpaper: bool,
+) -> Result<Value> {
     let _guard = state
         .saving
         .try_lock()
@@ -513,7 +577,15 @@ async fn save(window: &tauri::WebviewWindow, state: &State, args: &[Value]) -> R
     }
     .await;
     match result {
-        Ok(bytes) => Ok(json!({"canceled":false,"bytes":bytes,"folder":!save_as})),
+        Ok(bytes) => {
+            if as_wallpaper {
+                let config = state.config.clone();
+                tauri::async_runtime::spawn_blocking(move || wallpaper::set(&destination, &config))
+                    .await
+                    .map_err(io_error)??;
+            }
+            Ok(json!({"canceled":false,"bytes":bytes,"folder":!save_as}))
+        }
         Err(e) => {
             if !save_as && fs::remove_file(&destination).is_err() {
                 return Err(format!(
@@ -526,7 +598,22 @@ async fn save(window: &tauri::WebviewWindow, state: &State, args: &[Value]) -> R
 }
 
 fn main() {
+    #[allow(unused_mut)]
+    let mut context = tauri::generate_context!();
+    #[cfg(all(windows, feature = "native-smoke"))]
+    if smoke_active() {
+        let profile = std::env::temp_dir()
+            .join("opencode")
+            .join(format!("wbsplash-native-smoke-{}", std::process::id()))
+            .join("WebView");
+        ensure_dir(&profile).expect("无法创建隔离的测试WebView目录");
+        for window in &mut context.config_mut().app.windows {
+            window.data_directory = Some(profile.clone());
+        }
+    }
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updates::Updates::default())
         .setup(|app| {
             #[allow(unused_mut)]
             let mut config = app.path().app_config_dir()?;
@@ -603,6 +690,9 @@ fn main() {
         .on_page_load(|_window, _payload| {
             #[cfg(feature = "native-smoke")]
             if smoke_active() && _payload.event() == tauri::webview::PageLoadEvent::Finished {
+                if std::env::var("WBSPLASH_VERIFY_PUBLISHED_UPDATE").is_ok_and(|v| v == "1") {
+                    let _ = _window.eval("window.__WBSPLASH_VERIFY_UPDATE__ = true;");
+                }
                 let _ = _window.eval(include_str!("../../tests/native-smoke.js"));
             }
         })
@@ -614,7 +704,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![desktop])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("WBSplash 无法启动");
 }
 

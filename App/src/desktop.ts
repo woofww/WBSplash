@@ -15,10 +15,16 @@ if (isTauri()) {
     const methods = {
         connection: call('connection'), setKey: call('set-key'), clearKey: call('clear-key'),
         list: call('list'), importLocal: call('import-local'), openDirectory: call('open-directory'),
-        localLibrary: call('local-library'), localPreview: call('local-preview'), save: call('save'),
+        localLibrary: call('local-library'), localPreview: call('local-preview'), save: call('save'), wallpaper: call('wallpaper'),
         cacheStats: call('cache-stats'), clearCache: call('clear-cache'), openLink: call('open-link'),
         theme: call('theme'), topics: call('topics'), groupPhotos: call('group-photos'),
         collections: call('collections'), importCollection: call('import-collection'),
+        windowControl: call('window-control'),
+        updateVersion: call('update-version'), checkUpdate: call('check-update'), installUpdate: call('install-update'),
+        onUpdateProgress(callback: (progress: unknown) => void) {
+            const pending = listen('updater-progress', event => callback(event.payload));
+            return () => { void pending.then(fn => fn()); };
+        },
         onTheme(callback: (theme: unknown) => void) {
             let disposed = false;
             const pending = listen('theme-changed', event => callback(event.payload));

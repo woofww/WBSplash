@@ -10,5 +10,6 @@ App/src-tauri/gen/
 *.log
 Pic/
 Tools/
+Local/
 **/connection.bin
 **/.DS_Store

@@ -15,7 +15,40 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.release.outputs.result }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - run: node App/scripts/check-version.mjs
+      - name: Prepare draft in update repository
+        if: startsWith(github.ref, 'refs/tags/v')
+        id: release
+        uses: actions/github-script@v8
+        with:
+          github-token: ${{ secrets.UPDATE_REPO_TOKEN }}
+          script: |
+            const fs = require('fs');
+            const owner = 'woofww', repo = 'WBSplash-Updates';
+            const tag = context.ref.replace('refs/tags/', '');
+            let existing;
+            try { existing = (await github.rest.repos.getReleaseByTag({owner, repo, tag})).data; }
+            catch (error) { if (error.status !== 404) throw error; }
+            if (existing) {
+              if (!existing.draft) throw Error('This version is already published; bump the version instead of replacing it');
+              return existing.id;
+            }
+            return (await github.rest.repos.createRelease({owner, repo, tag_name: tag,
+              target_commitish: 'main', name: 'WBSplash ' + tag, draft: true,
+              body: fs.readFileSync('Doc/Release-notes.md', 'utf8')})).data.id;
   build:
+    needs: prepare
     strategy:
       fail-fast: false
       matrix:
@@ -47,9 +80,16 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal --component clippy
           rustup default stable
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: App/src-tauri -> target
+          cache-bin: false
       - run: npm ci
       - name: TypeScript and production frontend
         run: npm run build
+      - name: Thumbnail loading behavior
+        run: node --test tests/*.test.mjs
       - name: Rust behavior tests
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - name: Rust lint
@@ -60,7 +100,25 @@ jobs:
         if: runner.os == 'Windows'
         run: npm run test:desktop
       - name: Build installer
-        run: npm run tauri -- build --bundles ${{ matrix.bundles }}
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        run: npm run tauri -- build --bundles ${{ matrix.bundles }} --config src-tauri/tauri.ci.conf.json
+      - name: Build signed release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.UPDATE_REPO_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+        with:
+          projectPath: App
+          owner: woofww
+          repo: WBSplash-Updates
+          releaseId: ${{ needs.prepare.outputs.release_id }}
+          tagName: ${{ github.ref_name }}
+          releaseCommitish: main
+          releaseDraft: true
+          updaterJsonPreferNsis: true
+          args: --bundles ${{ matrix.bundles }}
       - name: Upload Windows installer
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v7
@@ -85,3 +143,32 @@ jobs:
           path: App/test-output/tauri-report.json
           if-no-files-found: ignore
           retention-days: 14
+  publish:
+    needs: [prepare, build]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Validate both platforms before publishing
+        uses: actions/github-script@v8
+        env:
+          RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+        with:
+          github-token: ${{ secrets.UPDATE_REPO_TOKEN }}
+          script: |
+            const owner = 'woofww', repo = 'WBSplash-Updates', release_id = Number(process.env.RELEASE_ID);
+            const release = (await github.rest.repos.getRelease({owner, repo, release_id})).data;
+            const asset = release.assets.find(asset => asset.name === 'latest.json');
+            if (!asset) throw Error('Missing updater manifest');
+            const response = await fetch(asset.url, {headers: {
+              Authorization: 'Bearer ' + process.env.GITHUB_TOKEN, Accept: 'application/octet-stream'
+            }});
+            if (!response.ok) throw Error('Cannot read updater manifest');
+            const { prepareManifest } = await import(process.env.GITHUB_WORKSPACE + '/App/scripts/validate-update.mjs');
+            const manifest = prepareManifest(await response.json(), release, context.ref.replace('refs/tags/v', ''));
+            await github.rest.repos.deleteReleaseAsset({owner, repo, asset_id: asset.id});
+            await github.rest.repos.uploadReleaseAsset({owner, repo, release_id, name: 'latest.json',
+              data: Buffer.from(JSON.stringify(manifest, null, 2)), headers: {'content-type':'application/json'}});
+            await github.rest.repos.updateRelease({owner, repo, release_id, draft: false, make_latest: 'true'});

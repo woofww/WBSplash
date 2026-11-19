@@ -25,7 +25,7 @@ await rm(report, { force: true });
 try {
     await run(join(app, 'src-tauri', 'target', 'debug', process.platform === 'win32' ? 'wbsplash.exe' : 'wbsplash'), [], {
         ...process.env, WBSPLASH_NATIVE_SMOKE: '1', WBSPLASH_SMOKE_REPORT: report,
-    }, 45000);
+    }, process.env.WBSPLASH_VERIFY_PUBLISHED_UPDATE === '1' ? 240000 : 45000);
 } catch (error) {
     if (existsSync(report)) console.error(await readFile(report, 'utf8'));
     throw error;
