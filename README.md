@@ -1,90 +1,220 @@
-# WBSplash
+<div align="center">
 
 <img src="App/assets/icon-128.png" alt="WBSplash 山湖窗景图标" width="96">
 
-面向 Windows 与 macOS 的桌面照片图库。使用 **Tauri 2 + Rust + Vite + TypeScript/CSS**，提供 Unsplash 搜索、Topic 与 Collection、本地目录浏览、照片预览、原图保存和缓存管理。Windows 使用系统 WebView2，macOS 使用 WKWebView。
+# WBSplash
 
-## 功能与设计
+**从一抹颜色，找到下一片风景。**
 
-- 默认 **960 × 680** 小窗口，图片在窗口内平滑展开、翻图、收回；支持键盘和拖拽关闭。
-- Unsplash 关键词搜索、公开 Collection 链接/编号导入、Topic 名称筛选及 slug 直达。
-- 缩略图进入视口附近才请求，最多并发 3 张，25 秒超时后释放队列；翻页按需加载，预览和原图下载单独触发，不后台批量抓图。
-- 网络或服务异常时弹出轻量提示，可选“重试”或“稍后”；保留已有图库，不自动重复请求。密钥无效、额度不足与磁盘权限错误分别说明。
-- 本地文件夹和子目录浏览、图库记录保存、单张文件补充导入。
-- 原图默认下载至系统 **图片 / WBSplash**，同名避让；另存为使用原生对话框。
-- 应用管理的图片预览缓存和请求缓存可清理，源图、已保存照片、凭据与偏好保留。
-- Windows 使用 Fluent/Acrylic，macOS 使用独立原生窗口配置、SF 系统字体、紧凑工具栏和菜单。开发中的 macOS 原生材质通过 `NSGlassEffectView` 接入，系统不支持时回退为 vibrancy，降低透明度或增强对比度开启时使用实色；WebView 控件仍为自绘，不能等同于原生 AppKit 控件。Mac 实机体验仍待验收。
-- 原创图标提供 SVG、多尺寸 PNG、Windows ICO 与 macOS ICNS。独立设计系统 HTML 将在应用验收后完成。
+小窗口里的壁纸图库 · Unsplash 与本地照片 · 为 Windows 和 macOS 分别设计
 
-## 安装包与自动构建
+[下载应用](https://github.com/woofww/WBSplash-Updates/releases/latest) · [更新记录](Doc/Release-notes.md) · [使用指南](#首次使用) · [开发指南](#本地开发)
 
-仓库的 **Actions → Desktop builds** 在推送 `main`、`v*` 标签或手动运行时执行：前端构建、Rust 行为测试、Clippy、设计回归，然后分别生成 Windows NSIS 安装包与 macOS DMG。Windows 还运行隔离 WebView 集成测试。通过后从对应运行底部的 **Artifacts** 下载 `WBSplash-Windows-*` / `WBSplash-macOS-*`，保留 14 天。
+![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square)
+![macOS Apple Silicon](https://img.shields.io/badge/macOS-Apple%20Silicon-333333?style=flat-square)
+![Tauri 2](https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square)
 
-手动验收：**Actions → Desktop builds → Run workflow → platform**，选择 `macos`、`windows` 或 `all`（默认）。手动运行只构建所选平台的私有验收包，即使选择版本标签也不会公开发布；macOS 当前目标为 Apple Silicon ARM64。常规 main/PR 自动检查及正式标签发布保留双平台，避免更新清单缺少另一平台。
+</div>
 
-CI 不需要 Unsplash 密钥，也不会把密钥编译进安装包。常规和手动产物保存为私有 Actions artifacts；正式 `v*` 标签才触发公开更新发布。macOS 包有 ad-hoc 系统签名，更新包另有 Tauri 验签；尚未 Apple 公证或 Windows Authenticode 签名。构建成功不代表跨平台界面或真实在线服务已验收。
+WBSplash 是一款桌面照片与壁纸应用。默认 **960 × 680** 的小窗口，让照片成为主角：浏览时保持安静，悬停时靠近一点，点开后再了解作品与摄影师。你可以从 Unsplash 发现风景，也可以浏览自己的本地图库。
 
-## 开发
+源码保存在私有仓库；[公开分发仓库](https://github.com/woofww/WBSplash-Updates)只提供安装包、更新清单与版本说明。
 
-环境：Node.js 22.12+（或 20.19+）、Rust stable（至少 1.88；以依赖要求为准）。Windows 需要 Visual Studio 2022 Build Tools 的“使用 C++ 的桌面开发”及 Windows SDK、WebView2 Runtime；macOS 需要 Xcode Command Line Tools。
+## 目录
 
-```powershell
-cd App
+- [下载与安装](#下载与安装)
+- [功能亮点](#功能亮点)
+- [首次使用](#首次使用)
+- [两个系统，两种表达](#两个系统两种表达)
+- [自动更新](#自动更新)
+- [数据与隐私](#数据与隐私)
+- [常见问题](#常见问题)
+- [本地开发](#本地开发)
+- [构建与发布](#构建与发布)
+- [项目结构与文档](#项目结构与文档)
+
+## 下载与安装
+
+前往 **[Releases](https://github.com/woofww/WBSplash-Updates/releases/latest)** 下载已发布版本。0.3.0 正在构建，发布前下载页仍会显示上一稳定版本。
+
+| 系统 | 安装包 | 安装方式 |
+| --- | --- | --- |
+| Windows x64 | `*-setup.exe` | 运行安装向导；当前默认按用户安装至 `%LOCALAPPDATA%\WBSplash` |
+| macOS Apple Silicon | `*_aarch64.dmg` | 打开磁盘映像，将 WBSplash 拖入“应用程序” |
+
+Windows 依赖 WebView2 Runtime，缺失时由安装程序引导安装。当前没有提供 Intel Mac、Windows ARM64 或 Linux 安装包。
+
+> macOS 包使用 ad-hoc 签名，尚未 Apple 公证；Windows 尚未配置 Authenticode 签名。系统可能提示无法验证开发者。Tauri 更新签名用于验证应用更新，不替代操作系统的开发者签名或公证。
+
+## 功能亮点
+
+### 按颜色，发现风景
+
+在“发现”中组合主题、颜色和画幅：例如 **海岸 · 蓝 · 竖屏**。主题包括风景、海岸、建筑、极简、抽象、纹理；精选与发现分别保留本次会话的浏览位置。颜色筛选用于在线 Unsplash 搜索，首版不分析本地照片颜色。
+
+### 把合集留在眼前
+
+导入 Unsplash Collection 链接或编号，以合集自身的照片作为可点击封面。旧记录按需补齐封面，空合集或封面加载失败时也保留入口。官方 Topic 入口同样保留在“发现”中。
+
+### 浏览轻一点
+
+- **按需加载**：图片进入视口附近才请求，最多同时加载 3 张；滚动自动翻页可以关闭。
+- **省流量预览**：浏览不请求原图，缩略图和详情分别使用适合显示的尺寸。
+- **一秒悬停预览**：复用已有缩略图；移开、滚动、点击或按 Esc 收起。
+- **保留浏览现场**：同查询刷新保留已有照片，返回常用视图时恢复已加载页与位置。
+- **失败原位重试**：单图失败在原处重试；网络异常保留图库，等待你选择“重试”或“稍后”。
+
+### 好照片，留在桌面
+
+添加本地文件夹并浏览子目录；也可补充添加单张文件。照片详情支持保存原图、另存为和设为桌面壁纸；保存后可打开所在文件夹。
+
+原图默认下载到系统 **图片 / WBSplash**，重名时自动避让。缓存管理保留你的源图、下载照片、密钥和偏好。
+
+## 首次使用
+
+1. **浏览本地照片**：打开“本地图库”，添加文件夹，无需 Unsplash 密钥。
+2. **连接 Unsplash**：在设置中导入自己的 **Access Key**，不需要 Secret Key。已导入时显示脱敏状态，更换前先移除旧密钥。
+3. **开始发现**：关键词搜索，或在“发现”中选择主题、颜色与画幅；在“我的合集”导入 Collection 链接/编号。
+4. **打开照片**：点击查看大图、作品信息与摄影师，再选择保存或设为壁纸。
+5. **调整偏好**：按需要关闭滚动自动加载、省流量预览或启动后自动检查更新。
+
+标准卡片支持点击框外、Esc 和关闭按钮；从框内拖到框外不会误关。
+
+## 两个系统，两种表达
+
+| | Windows | macOS |
+| --- | --- | --- |
+| 设计方向 | Fluent，小窗口、紧凑导航与系统字体 | Liquid Glass 方向，独立工具栏、SF 系统字体与菜单 |
+| 原生材质 | Acrylic；系统关闭透明或高对比度时回退实色 | 接入 `NSGlassEffectView`；不支持时回退 vibrancy，降低透明度或增强对比度时回退实色 |
+| 窗口 | 一体化工具栏，空白处拖动、双击最大化/还原 | 原生交通灯与独立窗口配置 |
+| 验收边界 | 已运行 Windows WebView 集成测试；另一台设备材质缺失待排查 | 构建与签名检查不代替 Mac 实机材质和交互验收 |
+
+共享照片与业务逻辑，平台样式分别维护。WebView 内控件仍为自绘，不能等同于原生 WinUI 或 AppKit 控件。动画遵循系统“减少动态效果”偏好。
+
+## 自动更新
+
+应用启动约 10 秒后检查版本，也可在设置中手动检查。发现更新后显示提示，**由你确认下载安装**；更新前校验签名和签名绑定的版本号，升级后显示本版更新卡片。
+
+- 客户端通过公开更新仓库获取对应系统和架构的更新包，**不需要 GitHub 账号或更新令牌**。
+- 当前 Windows 与 macOS 共用版本发布节奏，尚未拆分独立更新通道。
+- 网络失败可以手动重试；开发版禁止安装更新。
+- 0.1.0 没有更新入口，需要先手动安装支持更新的版本。
+- 历史版本回退“时光机”尚未实现。
+
+## 数据与隐私
+
+| 数据 | 存放与处理 |
+| --- | --- |
+| Unsplash Access Key | Windows 凭据管理器 / macOS 钥匙串；前端不接收真实密钥，不写入日志或安装包 |
+| 本地目录、合集记录 | Tauri 应用配置目录 |
+| 缩略图、预览与请求元数据 | 应用缓存目录的 `Images/`、`Metadata/`；可在应用中清理 |
+| 下载照片 | 系统图片目录下的 `WBSplash/`，或“另存为”指定位置 |
+| Windows 壁纸副本 | 配置目录 `Wallpapers/` 内的 BMP，清缓存不会删除 |
+
+缓存清理仅统计和处理应用管理的上述两类缓存，**不包含系统 WebView 网络缓存**。本地扫描不跟随符号链接或目录联接；支持 JPG、PNG、WebP，递归最多 8 层、每次最多 500 张，并限制目录项数量、单图大小和解码内存。
+
+在线浏览会向 Unsplash API 和图片服务发送必要请求。请使用适用于本应用用途的授权与 Access Key；照片使用范围以摄影师和图库的授权为准。
+
+## 常见问题
+
+<details>
+<summary><strong>为什么有些图片看起来没有原图清晰？</strong></summary>
+
+默认省流量模式使用宽度 480、质量 60 的缩略图，详情宽度 1280、质量 75。悬停放大复用缩略图，因此清晰度有限；保存时下载原始文件，不以预览图代替。设置中可关闭省流量预览。旧版 WebView 不支持 Popover 时，悬停预览会禁用，点击预览仍可用。
+
+</details>
+
+<details>
+<summary><strong>为什么网络失败后不一直自动重试？</strong></summary>
+
+避免弱网时反复消耗流量。单图失败点击原位重试；服务连接异常可在提示卡片选择重试或稍后。密钥、额度和磁盘错误分别提示。
+
+</details>
+
+<details>
+<summary><strong>为什么没有毛玻璃，或 Mac 提示无法验证应用？</strong></summary>
+
+材质取决于系统版本、透明度和辅助功能设置，也可能受设备合成环境影响；另一台 Windows 11 设备的材质缺失尚待排查。Mac 当前尚未 Apple 公证。若提示应用已损坏，应先核对下载产物与签名检查结果，不直接认定为安全设置问题。Mac 验收步骤见 [macOS 验收](Doc/macOS验收.md)。
+
+</details>
+
+<details>
+<summary><strong>旧 Electron 版的数据会自动迁移吗？</strong></summary>
+
+不会自动读取旧版配置，需要重新添加目录、合集和 Access Key。旧目录及源照片不会因此被删除。
+
+</details>
+
+## 本地开发
+
+环境：Node.js **24**（与 CI 一致）、Rust stable **1.90+**。Windows 需要 Visual Studio 2022 Build Tools 的 C++ 桌面开发组件、Windows SDK 和 WebView2；macOS 需要 Xcode Command Line Tools。
+
+```sh
+git clone https://github.com/woofww/WBSplash.git
+cd WBSplash/App
 npm ci
 npm start
 ```
 
-`npm start` 同时启动 Vite 和 Tauri 窗口。`npm run dev` 只运行前端，普通浏览器不能调用本地系统功能。Rust/Cargo 需在 PATH 中；默认安装位置为 `$env:USERPROFILE\.cargo\bin`。
+源码仓库为私有，克隆需相应访问权限。`npm start` 同时运行 Vite 与 Tauri 桌面窗口；`npm run dev` 仅启动前端，普通浏览器无法使用原生功能。Cargo 需要在 PATH 中。
 
-```powershell
-# App/ 内执行
-npm run build       # TypeScript 检查及前端构建
-npm test            # Rust 行为测试
-npm run test:desktop # 真实 WebView 集成测试，使用隔离测试目录和凭据
-npm run package     # 构建当前平台应用；Windows 默认生成 NSIS 安装包
+```sh
+# 在 App/ 内执行
+npm run build
+node --test tests/*.test.mjs ../Tests/Design.test.mjs
+npm test
+cargo clippy --locked --all-targets --all-features -- -D warnings
+npm run test:desktop
+npm run package
 
-# macOS 上构建 app 和 dmg
-npm run tauri -- build --bundles app,dmg
+# macOS 构建 app 与 dmg
+npm run tauri -- build --bundles app,dmg --target aarch64-apple-darwin
 ```
 
-发布版本统一从 [公开更新仓库](https://github.com/woofww/WBSplash-Updates/releases) 下载。Windows 安装包依赖系统 WebView2，可引导安装缺失的运行时。更新包具有 Tauri 更新签名；Windows 系统代码签名和 Apple 公证尚未配置。`App/release/` 中的旧手工整理产物不代表最新版本；构建默认输出位于 `App/src-tauri/target/release/`。macOS 必须在 macOS 上构建及验收。
+跨架构构建前需安装对应 Rust target；macOS 包须在 macOS 上构建。真实 WebView 测试使用隔离数据与凭据，Windows 测试包含打开测试保存目录的操作。也可通过 `UNSPLASH_ACCESS_KEY` 环境变量向原生端提供密钥，CI 不需要真实密钥。
 
-推送 `v` 开头且与应用版本一致的 Git 标签后，Actions 检查并构建 Windows x64 NSIS、macOS ARM64 DMG/更新包；两个平台全部通过后才公开发布版本及 `latest.json`。常规 main/PR 构建仅生成私有 Actions 产物，不发布版本。提交前运行 `node App/scripts/check-version.mjs`。
+## 构建与发布
 
-应用启动10秒后自动检查新版本（可在设置关闭），发现更新以设置图标的小圆点和设置内提示呈现。用户确认后下载、校验更新签名及签名绑定的版本号，再安装并重启；网络失败可手动重试。无需更新账号或令牌，客户端不保存更新凭据。开发版禁止安装更新。0.1.0没有更新入口，需要手动安装0.2.0一次。
+[Desktop builds](https://github.com/woofww/WBSplash/actions/workflows/build.yml) 负责构建流程：
 
-发布所需 `TAURI_SIGNING_PRIVATE_KEY`、`UPDATE_REPO_TOKEN` 仅配置在私有源码仓库的 Actions Secrets；不要写入源码。签名私钥备份在忽略的本地 `Local/` 目录，应妥善保留，丢失后已有客户端无法验证新密钥签出的更新。
+| 触发方式 | 平台 | 结果 |
+| --- | --- | --- |
+| 推送 main / Pull Request | Windows + macOS | 检查与私有验收产物 |
+| 手动 Run workflow | `windows` / `macos` / `all` | 仅构建所选平台，不公开发布 |
+| 推送与应用版本一致的 `v*` 标签 | Windows + macOS | 全部通过后发布安装包与 `latest.json` |
 
-## 使用与数据
+流水线执行版本一致性检查、前端构建、Node 测试、Rust 测试、Clippy、设计回归和 Windows WebView 集成测试。macOS 还检查 ARM64 架构及 app、DMG、更新归档中的系统签名。私有 Actions Artifacts 保留 14 天。
 
-- 浏览上下文在本次会话内记忆：精选/搜索、本地图库和最近访问的专题/合集保留滚动位置，返回时复用已加载页；最多保留8个视图。点击当前专题标签可再打开专题选择。
-- 缩略图失败后点击卡片原位重试，仍遵守最多3张并发；详情失败时在预览内重试。单张图片错误不再弹全局网络对话框。
-- 照片保存成功后提供“打开所在文件夹”；取消或失败不显示该动作。原生端只打开最近成功保存照片的目录，不接受前端提供任意路径。
-- Windows 使用无独立标题栏的一体化工具栏及原生 Acrylic；系统禁用透明或开启高对比度时回退实色。空白工具栏可拖动窗口，双击最大化/还原。
-- 设置内可关闭“滚动自动加载”和“省流量预览”。省流量模式缩略图宽度 480、质量 60，详情宽度 1280、质量 75；浏览不请求原图。分页只追加卡片，图片按视口加载且最多并发 3 张；失败后等待手动操作。
-- 已导入的密钥显示脱敏占位，前端不接收真实密钥；更换前须先移除，原生接口也拒绝直接覆盖。
-- 照片详情可“设为桌面壁纸”，先保存原图至图片目录。Windows 另外保留配置目录 `Wallpapers/` 下的 BMP 供系统使用，清缓存不会删除；macOS 使用系统自动化接口，可能需要用户授予自动化权限。
-- 在连接设置中输入 Unsplash **Access Key**（不需要 Secret Key），密钥存入 Windows 凭据管理器或 macOS 钥匙串。也可在启动前通过 `UNSPLASH_ACCESS_KEY` 环境变量提供。密钥不进入前端包和日志。
-- 本地图库支持 JPG、PNG、WebP，递归深度最多 8 层、每次最多 500 张、最多访问 20,000 个目录项；不跟随符号链接或目录联接。单图上限 100 MB，并限制解码内存。
-- 保存原图默认写入系统“图片 / WBSplash”，同名自动避让；“另存为”使用系统对话框。保存原始字节，不使用预览图代替原图。取消和下载失败有独立状态。
-- 目录及合集记录放在 Tauri 应用配置目录。生成的本地缩略图/预览和请求缓存放在应用缓存目录的 `Images/`、`Metadata/`。仅这两类缓存计入应用清理功能；WebView 的网络缓存由系统管理。
-- 清理只处理符合应用命名规则的缓存文件，保留源图、已保存原图、配置与系统凭据。界面只拿到受限缓存文件 URL，不接收任意文件系统操作权限。
-- 原 Electron 用户配置不会自动读取；迁移后需要重新添加本地目录、合集和 Access Key。原用户目录与照片不会随工程清理删除。
+发布前运行 `node App/scripts/check-version.mjs`。发布凭据 `TAURI_SIGNING_PRIVATE_KEY`、`UPDATE_REPO_TOKEN` 仅放在私有仓库 Actions Secrets；签名私钥本地备份位于忽略的 `Local/`，不能提交。丢失签名密钥会影响已有客户端验证后续更新。
 
-## 目录
+`App/release/` 的历史手工产物不代表最新版；构建默认输出在 `App/src-tauri/target/` 下。构建通过不代表 Mac 实机 UI、真实 Unsplash 返回或覆盖安装已经验收。
 
-0.3.0开发版新增“发现”：主题、颜色、画幅组合筛选；精选与发现独立记住本次会话的浏览位置。Collection以集合自带照片作为封面入口，旧导入记录按需补齐封面；空合集也能打开。标准弹窗支持点击框外关闭，保留Esc和X。设计及验收边界见[发现与合集](Doc/0.3.0发现与合集.md)。当前改动尚未发布。
+## 项目结构与文档
 
-图库支持鼠标悬停1秒放大查看，移开、滚动、点击或按Esc收起，不抢焦点；复用已加载的缩略图，不主动请求原图，因此省流量缩略图放大后的清晰度有限。旧版WebView不支持Popover时禁用悬停，点击预览仍可用。未变化的照片在工具栏重绘和同查询刷新时保留已解码节点；刷新失败保留已有图库，不宣称已在所有设备消除掉帧。
+```text
+WBSplash/
+├── App/
+│   ├── assets/        图标与应用资源
+│   ├── src/           TypeScript 界面、平台样式与交互
+│   ├── src-tauri/     Rust 原生逻辑、窗口配置与权限
+│   ├── scripts/       版本、构建矩阵与更新清单检查
+│   └── tests/         单元测试与真实 WebView 集成测试
+├── Doc/               设计规范、验收与更新说明
+├── Designs/           可编辑设计原型
+├── Pic/               本地原始图片，不提交 Git
+├── Tests/             历史设计原型回归
+└── .github/workflows/ 双平台构建与发布
+```
 
-- `App/src/`：共享界面；`desktop.ts` 封装 Tauri 调用与文件 URL。
-- `App/src-tauri/`：窗口配置、Rust 原生逻辑、权限与行为测试。
-- `App/tests/native-smoke.js`：真实 WebView 集成验证，只编译进启用 `native-smoke` feature 的测试构建。
-- `Doc/`：设计、工程约定、任务和验证记录。
-- `Designs/`：早期可编辑界面原型，`Desktop.dc.html` 为原型入口。
-- `Pic/`：原始图片，禁止作为缓存清理。
-- `Tests/`：历史设计原型测试（`node --test Tests/Design.test.mjs`）。
+| 文档 | 内容 |
+| --- | --- |
+| [版本说明](Doc/Release-notes.md) | 当前版本变化 |
+| [发现与合集](Doc/0.3.0发现与合集.md) | 0.3.0 设计、实现与验收边界 |
+| [工程约定](Doc/工程约定.md) | 目录与开发规范 |
+| [动效规范](Doc/动效规范.md) | 动画与减少动态效果 |
+| [macOS 界面设计](Doc/macOS界面设计.md) | 平台设计与材质策略 |
+| [macOS 验收](Doc/macOS验收.md) | Mac 实机检查步骤 |
+| [待办与验收](Doc/待办与验收.md) | 当前完成状态与剩余项 |
+| [验证记录](Doc/验证记录.md) | 测试证据与历史记录 |
 
-实际验证结果和未验收项见 [验证记录](Doc/验证记录.md)。工程约定见 [工程约定](Doc/工程约定.md)。
-
-当前剩余工作以 [待办与验收](Doc/待办与验收.md) 为准，旧 Electron 清单仅作历史记录。原始 `Pic/` 不提交；设计原型的演示图片和画布文件独立保留，应用包不包含这些照片。
+独立设计系统 HTML、网络异常卡片动效及版本时光机仍为后续工作。设计原型的演示素材不随应用打包，原始照片和凭据不进入公开分发仓库。
