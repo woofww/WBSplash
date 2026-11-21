@@ -2,10 +2,14 @@ import './style.css';
 import './fluent.css';
 import './macos.css';
 import './hover-preview.css';
+import './discovery.css';
 import './desktop';
 import { mountLazyImages } from './lazy-images';
 import { renderGallery } from './gallery';
 import { mountHoverPreview } from './hover-preview';
+import { colors, themes, orientations, discoverySelection, safeCollectionCover, type SearchFilters } from './discovery';
+import { mountCollectionCovers } from './collection-covers';
+import { mountLightDismiss } from './light-dismiss';
 import { networkNotice } from './network-notice';
 import { mountScrollLoading } from './scroll-loading';
 import { displayImage } from './display-image';
@@ -34,6 +38,7 @@ type Topic = {
     id: string;
     title: string;
     count: number;
+    cover?: string;
 };
 type SystemTheme = {
     platform?: 'windows' | 'macos';
@@ -53,7 +58,7 @@ declare global {
             connection(): Promise<Connection>;
             setKey(key: string): Promise<boolean>;
             clearKey(): Promise<boolean>;
-            list(query: string, page: number, refresh: boolean): Promise<{
+            list(query: string, page: number, refresh: boolean, filters?:SearchFilters): Promise<{
                 photos: Photo[];
                 hasMore: boolean;
                 cached: boolean;
@@ -92,6 +97,7 @@ declare global {
             }>;
             collections(): Promise<Topic[]>;
             importCollection(value: string): Promise<Topic>;
+            collectionCover(id:string): Promise<string>;
             cacheStats(): Promise<{
                 images: number;
                 metadata: number;
@@ -106,6 +112,7 @@ declare global {
     }
 }
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+mountLightDismiss();
 const escape = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const credit = (p: Photo, i: number) => p.local ? escape(p.author) : `<button class="credit text" data-author="${i}">${escape(p.author)}</button> / <button class="credit text" data-source="${i}">Unsplash</button>`;
 const icons = { settings: '<path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/><path d="m9 3-1 3-3 1-2 5 2 5 3 1 1 3h6l1-3 3-1 2-5-2-5-3-1-1-3Z"/>', storage: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 4 16 4 16 0V5M4 12v7c0 4 16 4 16 0v-7"/>', close: '<path d="m6 6 12 12M6 18 18 6"/>', download: '<path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/>', search: '<circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/>' };
@@ -141,15 +148,15 @@ $('save').insertAdjacentHTML('beforebegin', '<button id="wallpaper" class="quiet
 $('save-status').insertAdjacentHTML('afterend', '<button id="open-saved-folder" class="text hidden">打开所在文件夹</button>');
 $('preview-status').insertAdjacentHTML('afterend', '<button id="retry-preview" class="quiet preview-retry hidden">重新加载照片</button>');
 let activeGroup: Group | null = null;
+let searchFilters:SearchFilters={color:'',orientation:'landscape'}, discoveryTitle='';
 let section: 'online' | 'local' = 'online', onlinePhotos: Photo[] = [], localPhotos: Photo[] = [], page = 1, hasMore = false, query = '', requestId = 0, loading = false, selected = -1, origin: HTMLElement | null = null, openingRect: DOMRect | undefined, transition: Animation | undefined, closing = false, previewToken = 0, saving = false;
-type ViewState = { photos: Photo[]; page: number; hasMore: boolean; query: string; input: string; searchOpen: boolean; y: number };
+type ViewState = { photos: Photo[]; page: number; hasMore: boolean; query: string; input: string; searchOpen: boolean; y: number; filters:SearchFilters; discoveryTitle:string };
 const views = new Map<string, ViewState>();
-let lastTopic: Group | null = null;
-const viewKey = () => section === 'local' ? 'local' : activeGroup ? `${activeGroup.kind}:${activeGroup.id}` : 'online';
+const viewKey = () => section === 'local' ? 'local' : activeGroup ? `${activeGroup.kind}:${activeGroup.id}` : discoveryTitle ? 'discover' : 'online';
 function rememberView() {
     const key = viewKey();
     views.delete(key);
-    views.set(key, { photos: onlinePhotos, page, hasMore, query, input: $<HTMLInputElement>('query').value, searchOpen, y: scrollY });
+    views.set(key, { photos: onlinePhotos, page, hasMore, query, input: $<HTMLInputElement>('query').value, searchOpen, y: scrollY, filters:{...searchFilters}, discoveryTitle });
     if (views.size > 8) {
         const oldestGroup = [...views.keys()].find(id => id !== 'online' && id !== 'local' && id !== key);
         if (oldestGroup) views.delete(oldestGroup);
@@ -164,10 +171,11 @@ const closeHoverPreview = mountHoverPreview($('grid'));
 function paint(_append = false) {
     closeHoverPreview();
     const list = photos();
-    $('online').classList.toggle('selected', section === 'online' && !activeGroup);
-    $('topics').classList.toggle('selected', section === 'online' && activeGroup?.kind === 'topic');
-    $('group-title').classList.toggle('hidden', section !== 'online' || !activeGroup);
-    $('group-title').textContent = activeGroup?.title || '';
+    $('online').classList.toggle('selected', section === 'online' && !activeGroup && !discoveryTitle);
+    $('topics').classList.toggle('selected', section === 'online' && (activeGroup?.kind === 'topic' || !!discoveryTitle));
+    $('group-title').classList.toggle('hidden', section !== 'online' || (!activeGroup && !discoveryTitle));
+    $('group-title').textContent = activeGroup?.title || discoveryTitle;
+    $('clear-discovery')?.classList.toggle('hidden',section!=='online'||!!activeGroup||!discoveryTitle);
     $('local').classList.toggle('selected', section === 'local');
     $('search').classList.toggle('hidden', section === 'local' || !searchOpen);
     $('open-search').setAttribute('aria-expanded', String(section === 'online' && searchOpen));
@@ -189,7 +197,7 @@ async function load(append = false, refresh = false) {
     status(append ? '正在加载下一组…' : '正在寻找下一片风景…');
     ($('more') as HTMLButtonElement).disabled = true;
     try {
-        const result = activeGroup ? await api.groupPhotos(activeGroup.kind, activeGroup.id, append ? page + 1 : 1) : await api.list(query, append ? page + 1 : 1, refresh);
+        const result = activeGroup ? await api.groupPhotos(activeGroup.kind, activeGroup.id, append ? page + 1 : 1) : await api.list(query, append ? page + 1 : 1, refresh, {...searchFilters});
         if (token !== requestId || section !== 'online')
             return;
         page = append ? page + 1 : 1;
@@ -213,11 +221,13 @@ async function load(append = false, refresh = false) {
 }
 function switchSection(next: 'online' | 'local', group: Group | null = null) {
     rememberView(); requestId++; loading = false; section = next; activeGroup = group;
-    const remembered = views.get(viewKey());
+    const remembered = views.get(next === 'local' ? 'local' : group ? `${group.kind}:${group.id}` : 'online');
     if (next === 'online') {
         onlinePhotos = remembered?.photos || []; page = remembered?.page || 1;
         hasMore = remembered?.hasMore || false; query = remembered?.query || '';
         searchOpen = remembered?.searchOpen || false;
+        searchFilters = remembered?.filters || {color:'',orientation:'landscape'};
+        discoveryTitle = remembered?.discoveryTitle || '';
         $<HTMLInputElement>('query').value = remembered?.input || '';
     }
     status(next === 'local' ? '照片保留在原来的位置，不会复制或改动源文件。' : '摄影作品来自 Unsplash');
@@ -261,7 +271,7 @@ finally {
 } };
 $('online').onclick = () => switchSection('online');
 $('local').onclick = () => switchSection('local');
-$('search').onsubmit = e => { e.preventDefault(); const value = $<HTMLInputElement>('query').value.trim(); const sameQuery = section === 'online' && !activeGroup && value === query; rememberView(); requestId++; loading = true; section = 'online'; query = value; searchOpen = true; activeGroup = null; if (!sameQuery) { onlinePhotos = []; page = 1; hasMore = false; } paint(); if (!sameQuery) window.scrollTo({top:0,behavior:'instant'}); void load(false, true); };
+$('search').onsubmit = e => { e.preventDefault(); const value = $<HTMLInputElement>('query').value.trim(); const sameQuery = section === 'online' && !activeGroup && value === query; rememberView(); requestId++; loading = true; section = 'online'; query = value; searchOpen = true; activeGroup = null; if (!sameQuery && discoveryTitle) discoveryTitle = [value || '壁纸', colors.find(c=>c.id===searchFilters.color)?.label, orientations.find(o=>o.id===searchFilters.orientation)?.label].filter(Boolean).join(' · '); if (!sameQuery) { onlinePhotos = []; page = 1; hasMore = false; } paint(); if (!sameQuery) window.scrollTo({top:0,behavior:'instant'}); void load(false, true); };
 $('more').onclick = () => { void load(true); };
 $('import').onclick = async () => { if (localBusy) return; localControls(true); try {
     const imported = await api.importLocal();
@@ -494,14 +504,55 @@ catch (e) {
 } };
 document.querySelector('#app')!.insertAdjacentHTML('beforeend', `<dialog id="collection-dialog" class="sheet" aria-labelledby="collection-heading"><div class="sheet-heading"><h2 id="collection-heading">导入 Collection</h2><button id="close-collection" class="icon" aria-label="关闭导入">${icon('close')}</button></div><p>把喜欢的 Unsplash 合集带进图库。</p><form id="collection-form"><label for="collection-value">合集链接或编号</label><input id="collection-value" maxlength="1000" placeholder="https://unsplash.com/collections/…" autocomplete="off"><p class="hint">只读取公开合集，不复制到本地；已导入的合集会保留在此处。</p><button id="import-collection" class="primary">导入并浏览</button></form><p id="collection-status" role="status"></p><div id="collection-list" class="choice-list"></div></dialog><dialog id="topic-dialog" class="sheet" aria-labelledby="topic-heading"><div class="sheet-heading"><h2 id="topic-heading">发现专题</h2><button id="close-topics" class="icon" aria-label="关闭专题">${icon('close')}</button></div><form id="topic-form"><label for="topic-query">查找专题</label><input id="topic-query" placeholder="筛选名称，或输入英文 slug 如 nature" maxlength="100"><p class="hint">名称筛选已加载的官方专题；也可输入英文 slug 并按回车打开。</p></form><div id="topic-list" class="choice-list"></div><button id="more-topics" class="quiet">加载更多专题</button><p id="topic-status" role="status"></p></dialog>`);
 const collectionDialog = $<HTMLDialogElement>('collection-dialog'), topicDialog = $<HTMLDialogElement>('topic-dialog');
-function browseGroup(group: Group) { if (group.kind === 'topic') lastTopic = group; switchSection('online', group); }
+$('topics').textContent='发现';
+$('topic-heading').textContent='发现下一片风景';
+$('collection-heading').textContent='我的合集';
+$('group-title').insertAdjacentHTML('afterend','<button id="clear-discovery" class="text hidden">清除筛选</button>');
+$('topic-form').insertAdjacentHTML('beforebegin',`<form id="discovery-form"><fieldset><legend>主题</legend><div class="discovery-options">${themes.map((item,i)=>`<label class="discovery-chip"><input type="radio" name="discovery-theme" value="${item.id}" ${i===0?'checked':''}><span>${item.label}</span></label>`).join('')}</div></fieldset><fieldset><legend>颜色</legend><div class="discovery-options">${colors.map((item,i)=>`<label class="discovery-chip color-chip"><input type="radio" name="discovery-color" value="${item.id}" ${i===0?'checked':''}><span><i style="background:${item.hex}" aria-hidden="true"></i>${item.label}</span></label>`).join('')}</div></fieldset><fieldset><legend>画幅</legend><div class="discovery-options">${orientations.map((item,i)=>`<label class="discovery-chip"><input type="radio" name="discovery-orientation" value="${item.id}" ${i===0?'checked':''}><span>${item.label}</span></label>`).join('')}</div></fieldset><p class="hint">主题、颜色与画幅可组合，只在开始浏览后加载照片。</p><div class="discovery-actions"><button type="button" id="discover-collections" class="quiet">我的合集</button><button type="submit" class="primary">开始发现</button></div></form><h3 class="discovery-subheading">Unsplash 官方专题</h3>`);
+function startDiscovery(nextQuery:string,filters:SearchFilters,title:string) {
+    rememberView();const previous=views.get(title?'discover':'online');
+    const restored=previous?.photos.length && previous.query===nextQuery && previous.filters.color===filters.color && previous.filters.orientation===filters.orientation ? previous : undefined;
+    requestId++;section='online';activeGroup=null;query=nextQuery;searchFilters={...filters};discoveryTitle=title;
+    onlinePhotos=restored?.photos||[];page=restored?.page||1;hasMore=restored?.hasMore||false;loading=!restored;searchOpen=false;
+    $<HTMLInputElement>('query').value=nextQuery;
+    if(topicDialog.open)topicDialog.close();
+    paint();window.scrollTo({top:restored?.y||0,behavior:'instant'});if(!restored)void load(false,true);
+}
+$('discovery-form').onsubmit=event=>{
+    event.preventDefault();
+    const selected=(name:string)=>document.querySelector<HTMLInputElement>(`input[name="${name}"]:checked`)!.value;
+    const next=discoverySelection(selected('discovery-theme'),selected('discovery-color'),selected('discovery-orientation'));
+    startDiscovery(next.query,next.filters,next.title);
+};
+$('clear-discovery').onclick=()=>startDiscovery('',{color:'',orientation:'landscape'},'');
+$('discover-collections').onclick=()=>{topicDialog.close();void showCollections();};
+function browseGroup(group: Group) { switchSection('online', group); }
 function groupButton(group: Group, count: number) { return `<button class="choice" data-group="${escape(group.id)}"><span><strong>${escape(group.title)}</strong><small>${group.kind === 'topic' ? 'Topic' : 'Collection'}</small></span><span>${count} 张</span></button>`; }
 let importedGroups: Topic[] = [];
-async function showCollections() { collectionDialog.showModal(); $('collection-status').textContent = ''; try {
-    importedGroups = await api.collections();
-    $('collection-list').innerHTML = importedGroups.map(c => groupButton({ kind: 'collection', ...c }, c.count)).join('');
+let disposeCollectionImages:(()=>void)|undefined, disposeCollectionMetadata:(()=>void)|undefined, collectionGeneration=0;
+collectionDialog.addEventListener('close',()=>{if(collectionDialog.open)return;collectionGeneration++;disposeCollectionImages?.();disposeCollectionMetadata?.();});
+function paintCollections() {
+    disposeCollectionImages?.();disposeCollectionMetadata?.();
+    $('collection-list').innerHTML=importedGroups.length?importedGroups.map(c=>{
+        const cover=safeCollectionCover(c.cover);
+        return `<button class="collection-card" data-group="${escape(c.id)}" ${c.cover===undefined?'data-needs-cover':''} aria-label="浏览合集 ${escape(c.title)}"><span class="collection-art">${cover?`<img data-src="${escape(displayImage(cover,false,saveData))}" data-alt="${escape(c.title)}" alt="" decoding="async">`:'<span class="collection-placeholder">合集</span>'}</span><span class="collection-info"><strong>${escape(c.title)}</strong><small>${c.count} 张照片</small></span></button>`;
+    }).join(''):'<p class="hint">还没有合集，导入 Unsplash Collection 链接或编号，把喜欢的风景留在这里。</p>';
+    const images=mountLazyImages($('collection-list'));disposeCollectionImages=images;
+    disposeCollectionMetadata=mountCollectionCovers(collectionDialog,id=>api.collectionCover(id),(card,url)=>{
+        const group=importedGroups.find(c=>c.id===card.dataset.group);if(group)group.cover=url;
+        const safe=safeCollectionCover(url);if(!safe)return;
+        const image=document.createElement('img');image.dataset.src=displayImage(safe,false,saveData);image.dataset.alt=group?.title||'合集';image.alt='';image.decoding='async';
+        card.querySelector('.collection-art')!.replaceChildren(image);images.observe();
+    });
+}
+async function showCollections() { if(!collectionDialog.open)collectionDialog.showModal(); const generation=++collectionGeneration; $('collection-status').textContent = ''; try {
+    const groups = await api.collections();
+    if(generation!==collectionGeneration || !collectionDialog.open)return;
+    importedGroups=groups;
+    paintCollections();
 }
 catch (e) {
+    if(generation!==collectionGeneration || !collectionDialog.open)return;
     $('collection-status').textContent = errorText(e);
     showNetworkFailure(errorText(e), () => void showCollections());
 } }
@@ -511,12 +562,14 @@ $('collection-list').onclick = e => { const button = (e.target as HTMLElement).c
     collectionDialog.close();
     browseGroup({ kind: 'collection', ...c });
 } };
-$('collection-form').onsubmit = async (e) => { e.preventDefault(); const button = $<HTMLButtonElement>('import-collection'); button.disabled = true; $('collection-status').textContent = '正在读取合集…'; try {
+$('collection-form').onsubmit = async (e) => { e.preventDefault(); const generation=collectionGeneration; const button = $<HTMLButtonElement>('import-collection'); button.disabled = true; $('collection-status').textContent = '正在读取合集…'; try {
     const c = await api.importCollection($<HTMLInputElement>('collection-value').value);
+    if(!collectionDialog.open || generation!==collectionGeneration)return;
     collectionDialog.close();
     browseGroup({ kind: 'collection', ...c });
 }
 catch (e) {
+    if(!collectionDialog.open || generation!==collectionGeneration)return;
     $('collection-status').textContent = errorText(e);
     showNetworkFailure(errorText(e), () => $<HTMLFormElement>('collection-form').requestSubmit());
 }
@@ -537,6 +590,7 @@ async function getTopics() { if (topicsBusy)
     button.classList.toggle('hidden', result.length < 30);
 }
 catch (e) {
+    if(!topicDialog.open)return;
     $('topic-status').textContent = errorText(e);
     showNetworkFailure(errorText(e), () => void getTopics());
 }
@@ -544,7 +598,7 @@ finally {
     topicsBusy = false;
     button.disabled = false;
 } }
-$('topics').onclick = () => { if (lastTopic && (section !== 'online' || activeGroup?.kind !== 'topic')) { browseGroup(lastTopic); return; } topicDialog.showModal(); if (!loadedTopics.length)
+$('topics').onclick = () => { topicDialog.showModal(); if (!loadedTopics.length)
     void getTopics(); };
 $('close-topics').onclick = () => topicDialog.close();
 $('more-topics').onclick = () => void getTopics();

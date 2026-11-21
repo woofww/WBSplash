@@ -19,6 +19,7 @@ if (isTauri()) {
         cacheStats: call('cache-stats'), clearCache: call('clear-cache'), openLink: call('open-link'),
         theme: call('theme'), topics: call('topics'), groupPhotos: call('group-photos'),
         collections: call('collections'), importCollection: call('import-collection'),
+        collectionCover: call('collection-cover'),
         windowControl: call('window-control'),
         updateVersion: call('update-version'), checkUpdate: call('check-update'), installUpdate: call('install-update'),
         onUpdateProgress(callback: (progress: unknown) => void) {

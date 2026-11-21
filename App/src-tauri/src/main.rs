@@ -35,6 +35,7 @@ struct State {
     saving: tokio::sync::Mutex<()>,
     cache: tokio::sync::Mutex<()>,
     library_io: tokio::sync::Mutex<()>,
+    collection_metadata: tokio::sync::Semaphore,
 }
 impl State {
     fn service(&self) -> Result<service::Service> {
@@ -269,28 +270,15 @@ async fn desktop(
         }
         "list" => {
             let query = arg(&args, 0)?.trim();
-            if query.chars().count() > 100 {
-                return Err("搜索词过长".into());
-            }
             let number = page(&args, 1)?;
-            let params = url::form_urlencoded::Serializer::new(String::new())
-                .append_pair(
-                    "query",
-                    if query.is_empty() {
-                        "nature wallpaper"
-                    } else {
-                        query
-                    },
-                )
-                .append_pair("page", &number.to_string())
-                .append_pair("per_page", "18")
-                .append_pair("orientation", "landscape")
-                .append_pair("content_filter", "high")
-                .finish();
+            let filters: service::SearchFilters =
+                serde_json::from_value(args.get(3).cloned().unwrap_or(json!({})))
+                    .map_err(|_| "筛选参数无效")?;
+            let endpoint = service::search_endpoint(query, number as u64, &filters)?;
             let (data, cached) = state
                 .service()?
                 .cached(
-                    &format!("/search/photos?{params}"),
+                    &endpoint,
                     &state.metadata,
                     args.get(2) == Some(&Value::Bool(true)),
                 )
@@ -337,6 +325,43 @@ async fn desktop(
             )
         }
         "collections" => Ok(json!(state.data.lock().map_err(io_error)?.collections)),
+        "collection-cover" => {
+            let _permit = state
+                .collection_metadata
+                .acquire()
+                .await
+                .map_err(io_error)?;
+            let pid = id(arg(&args, 0)?)?;
+            {
+                let data = state.data.lock().map_err(io_error)?;
+                let group = data
+                    .collections
+                    .iter()
+                    .find(|g| g.id == pid)
+                    .ok_or("合集尚未导入")?;
+                if let Some(cover) = &group.cover {
+                    return Ok(json!(cover));
+                }
+            }
+            let (metadata, _) = state
+                .service()?
+                .cached(&format!("/collections/{pid}"), &state.metadata, false)
+                .await?;
+            let cover = service::collection_cover(&metadata).unwrap_or_default();
+            let mut data = state.data.lock().map_err(io_error)?;
+            let mut groups = data.collections.clone();
+            let group = groups
+                .iter_mut()
+                .find(|g| g.id == pid)
+                .ok_or("合集尚未导入")?;
+            group.cover = Some(cover.clone());
+            atomic_write(
+                &state.config.join("collections.json"),
+                &serde_json::to_vec(&groups).map_err(io_error)?,
+            )?;
+            data.collections = groups;
+            Ok(json!(cover))
+        }
         "import-collection" => {
             let pid = collection_id(arg(&args, 0)?)?;
             let data = state.service()?.api(&format!("/collections/{pid}")).await?;
@@ -349,6 +374,7 @@ async fn desktop(
                     .take(120)
                     .collect(),
                 count: data["total_photos"].as_u64().unwrap_or(0),
+                cover: Some(service::collection_cover(&data).unwrap_or_default()),
             };
             let mut data = state.data.lock().map_err(io_error)?;
             let mut groups = data.collections.clone();
@@ -725,6 +751,7 @@ fn main() {
                 saving: tokio::sync::Mutex::new(()),
                 cache: tokio::sync::Mutex::new(()),
                 library_io: tokio::sync::Mutex::new(()),
+                collection_metadata: tokio::sync::Semaphore::new(3),
             });
             #[cfg(all(windows, feature = "native-smoke"))]
             if smoke_active() {

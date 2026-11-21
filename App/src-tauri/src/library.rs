@@ -17,6 +17,8 @@ pub struct Group {
     pub id: String,
     pub title: String,
     pub count: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<String>,
 }
 #[derive(Clone)]
 pub struct Local {

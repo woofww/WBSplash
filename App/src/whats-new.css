@@ -6,5 +6,6 @@
 .release-photo-front circle{fill:currentColor;opacity:.5}.release-photo-front path{fill:currentColor;opacity:.18}
 .release-photo-focus{position:absolute;inset:8px;border:1px solid color-mix(in srgb,var(--accent),transparent 55%);border-radius:5px}
 .release-photo-note{position:absolute;bottom:0;font-size:12px;letter-spacing:.2px;color:var(--muted)}
+.release-palette{position:absolute;display:flex;gap:5px;right:calc(50% - 128px);bottom:32px;padding:6px;background:var(--mac-surface,#fff);border:1px solid var(--line);border-radius:18px;box-shadow:0 2px 8px #00000012}.release-palette i{width:17px;height:17px;border-radius:50%;background:#427db5}.release-palette i:nth-child(2){background:#528367}.release-palette i:nth-child(3){background:#cf8a51}
 [data-platform=macos] .release-photo-back,[data-platform=macos] .release-photo-front{border-radius:14px}
 @media(forced-colors:active){.release-photo-front,.release-photo-back,.release-photo-focus{border-color:CanvasText}.release-photo-front svg{color:CanvasText}}

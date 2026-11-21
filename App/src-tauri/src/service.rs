@@ -1,4 +1,5 @@
 use crate::core::*;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
     path::Path,
@@ -8,6 +9,73 @@ use std::{
 pub struct Service {
     pub client: reqwest::Client,
     pub key: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SearchFilters {
+    #[serde(default)]
+    pub color: String,
+    #[serde(default = "landscape")]
+    pub orientation: String,
+}
+fn landscape() -> String {
+    "landscape".into()
+}
+pub fn search_endpoint(query: &str, number: u64, filters: &SearchFilters) -> Result<String> {
+    if query.chars().count() > 100 {
+        return Err("搜索词过长".into());
+    }
+    if ![
+        "",
+        "black_and_white",
+        "black",
+        "white",
+        "yellow",
+        "orange",
+        "red",
+        "purple",
+        "magenta",
+        "green",
+        "teal",
+        "blue",
+    ]
+    .contains(&filters.color.as_str())
+    {
+        return Err("颜色筛选无效".into());
+    }
+    if !["", "landscape", "portrait", "squarish"].contains(&filters.orientation.as_str()) {
+        return Err("画幅筛选无效".into());
+    }
+    let mut params = url::form_urlencoded::Serializer::new(String::new());
+    params
+        .append_pair(
+            "query",
+            if query.is_empty() {
+                "nature wallpaper"
+            } else {
+                query
+            },
+        )
+        .append_pair("page", &number.to_string())
+        .append_pair("per_page", "18")
+        .append_pair("content_filter", "high");
+    if !filters.color.is_empty() {
+        params.append_pair("color", &filters.color);
+    }
+    if !filters.orientation.is_empty() {
+        params.append_pair("orientation", &filters.orientation);
+    }
+    Ok(format!("/search/photos?{}", params.finish()))
+}
+
+pub fn collection_cover(data: &Value) -> Option<String> {
+    std::iter::once(&data["cover_photo"])
+        .chain(data["preview_photos"].as_array().into_iter().flatten())
+        .find_map(|photo| {
+            trusted_url(photo["urls"]["small"].as_str()?, "images.unsplash.com")
+                .ok()
+                .map(|url| url.to_string())
+        })
 }
 pub fn client() -> Result<reqwest::Client> {
     reqwest::Client::builder()
@@ -207,6 +275,53 @@ fn mime_format(value: &str) -> Result<(&'static str, &'static str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn search_filters_are_encoded_validated_and_part_of_the_cache_key() {
+        let defaults: SearchFilters = serde_json::from_value(json!({})).unwrap();
+        let base = search_endpoint("", 1, &defaults).unwrap();
+        assert!(base.contains("orientation=landscape"));
+        let selected: SearchFilters =
+            serde_json::from_value(json!({"color":"blue","orientation":"portrait"})).unwrap();
+        let filtered = search_endpoint("coast & sea", 2, &selected).unwrap();
+        assert!(
+            filtered.contains("query=coast+%26+sea")
+                && filtered.contains("color=blue")
+                && filtered.contains("orientation=portrait")
+                && filtered.contains("page=2")
+        );
+        assert_ne!(hash(&base), hash(&filtered));
+        for invalid in [
+            json!({"color":"#abc"}),
+            json!({"orientation":"vertical"}),
+            json!({"color":3}),
+            json!({"url":"https://evil.test"}),
+        ] {
+            assert!(serde_json::from_value::<SearchFilters>(invalid)
+                .map(|v| search_endpoint("test", 1, &v).is_err())
+                .unwrap_or(true));
+        }
+        let all: SearchFilters =
+            serde_json::from_value(json!({"color":"","orientation":""})).unwrap();
+        let endpoint = search_endpoint("wallpaper", 1, &all).unwrap();
+        assert!(!endpoint.contains("orientation=") && !endpoint.contains("color="));
+    }
+    #[test]
+    fn collection_covers_only_use_trusted_photos_from_collection_metadata() {
+        assert_eq!(collection_cover(&json!({"cover_photo":{"urls":{"small":"https://images.unsplash.com/cover?ixid=tracking"}}})).unwrap(),"https://images.unsplash.com/cover?ixid=tracking");
+        assert_eq!(collection_cover(&json!({"cover_photo":{"urls":{"small":"https://evil.test/bad"}},"preview_photos":[{"urls":{"small":"https://images.unsplash.com/member"}}]})).unwrap(),"https://images.unsplash.com/member");
+        assert!(collection_cover(&json!({"cover_photo":null,"preview_photos":[]})).is_none());
+        let legacy: crate::library::Group =
+            serde_json::from_value(json!({"id":"123","title":"Landscape","count":4})).unwrap();
+        assert!(legacy.cover.is_none());
+        let mut upgraded = legacy;
+        upgraded.cover = Some("https://images.unsplash.com/member".into());
+        let restored: crate::library::Group =
+            serde_json::from_slice(&serde_json::to_vec(&upgraded).unwrap()).unwrap();
+        assert_eq!(
+            restored.cover.as_deref(),
+            Some("https://images.unsplash.com/member")
+        );
+    }
     #[test]
     fn only_known_image_mimes_can_be_saved() {
         assert_eq!(

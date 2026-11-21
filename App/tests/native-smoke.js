@@ -11,7 +11,7 @@
         assert(localStorage.getItem('wbsplash.seenRelease') === null, 'test WebView has an independent fresh release state');
         await wait(() => document.getElementById('whats-new')?.open);
         assert(document.getElementById('release-title').textContent.trim().length > 0 && document.querySelectorAll('#release-highlights li').length >= 3, 'new release postcard shows bundled highlights');
-        assert(document.getElementById('release-title').textContent==='停留一秒，靠近一点。' && document.querySelector('.release-photo-front svg') && document.querySelector('#release-highlights li').textContent.includes('1秒'), '0.2.4 postcard shows the photo illustration and current hover-release highlights');
+        assert(document.getElementById('release-title').textContent==='从颜色，发现风景。' && document.querySelector('.release-photo-front svg') && document.querySelectorAll('.release-palette i').length===3 && document.querySelector('#release-highlights li').textContent.includes('主题'), '0.3.0 postcard shows the color palette and current discovery highlights');
         document.getElementById('start-release').click();
         await wait(() => !document.getElementById('whats-new').open);
         const firstReleaseVersion = await window.desktop.updateVersion();
@@ -28,6 +28,32 @@
         assert(thumb.src.includes('asset.localhost') || thumb.src.startsWith('asset:'), 'thumbnail loads through the scoped asset protocol');
         await wait(() => thumb.dataset.imageState === 'loaded');
         assert(thumb.dataset.imageState === 'loaded', 'viewport thumbnail scheduler completes in the real WebView');
+        {
+            const card=thumb.closest('.photo'), source=thumb.src;
+            const hover=document.getElementById('hover-preview');
+            await window.__TAURI_INTERNALS__.invoke('desktop',{operation:'smoke-focus',args:[]});
+            await wait(()=>document.hasFocus());
+            assert(matchMedia('(hover: hover) and (pointer: fine)').matches, 'hover test uses an active window and fine hover pointer');
+            const enter=()=>card.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
+            const leave=()=>card.dispatchEvent(new PointerEvent('pointerout',{bubbles:true,pointerType:'mouse',relatedTarget:document.body}));
+            enter(); await new Promise(resolve=>setTimeout(resolve,600));
+            assert(!hover.matches(':popover-open'), 'hover preview does not open before one second');
+            leave(); await new Promise(resolve=>setTimeout(resolve,450));
+            assert(!hover.matches(':popover-open'), 'leaving before one second cancels hover preview');
+            const hoverEvents=[];
+            const trackHover=e=>hoverEvents.push({type:e.type,target:e.target?.id||e.target?.tagName,related:e.relatedTarget?.tagName});
+            for(const type of ['scroll','blur','resize','pointerout','pointerdown'])window.addEventListener(type,trackHover,true);
+            enter();
+            try {await wait(()=>hover.matches(':popover-open'));}
+            catch(error){throw Error(`Hover did not open: focus=${document.hasFocus()} hidden=${document.hidden} loaded=${card.querySelector('img')?.dataset.imageState} connected=${card.isConnected} dialogs=${document.querySelectorAll('dialog[open]').length} events=${JSON.stringify(hoverEvents)}`);}
+            finally{for(const type of ['scroll','blur','resize','pointerout','pointerdown'])window.removeEventListener(type,trackHover,true);}
+            assert(hover.querySelector('img').src===source && getComputedStyle(hover).pointerEvents==='none' && !document.getElementById('preview').open, 'one-second hover enlarges the existing thumbnail without a new full-size request or modal');
+            window.dispatchEvent(new Event('scroll'));
+            assert(!hover.matches(':popover-open'), 'scrolling immediately closes hover preview');
+            enter(); card.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'mouse'}));
+            await new Promise(resolve=>setTimeout(resolve,1050));
+            assert(!hover.matches(':popover-open'), 'pointer press cancels the pending hover preview');
+        }
         document.querySelector('#grid .photo').click();
         await wait(() => document.getElementById('large').style.opacity === '1');
         assert(document.getElementById('large').naturalWidth === 1200, 'real WebView preview decodes the original aspect ratio');
@@ -227,8 +253,10 @@
         window.scrollTo(0,300); const topicScroll = scrollY;
         document.getElementById('online').click();
         document.getElementById('topics').click();
+        await wait(()=>document.getElementById('topic-dialog').open);
+        document.querySelector('#topic-list [data-group]').click();
         await wait(() => document.querySelectorAll('#grid .photo').length === 18);
-        assert(groupCalls===1 && Math.abs(scrollY-topicScroll)<2, 'topic tab resumes its own photos and scroll instead of fetching again');
+        assert(groupCalls===1 && Math.abs(scrollY-topicScroll)<2, 'reopening a topic from discovery resumes its photos and scroll without another request');
         window.desktop.topics=originalTopics; window.desktop.groupPhotos=originalGroupPhotos;
         const failedImage = document.querySelector('#grid img');
         await wait(() => failedImage.dataset.imageState==='failed');
@@ -280,23 +308,6 @@
             await wait(()=>document.getElementById('network-dialog').open);
             document.getElementById('network-later').click();
             assert(document.querySelector('#grid img')===image && image.dataset.imageState==='loaded', 'failed same-query refresh keeps the existing gallery');
-            const hover=document.getElementById('hover-preview');
-            await window.__TAURI_INTERNALS__.invoke('desktop',{operation:'smoke-focus',args:[]});
-            await wait(()=>document.hasFocus());
-            assert(matchMedia('(hover: hover) and (pointer: fine)').matches, 'hover test uses an active window and fine hover pointer');
-            const enter=()=>card.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
-            const leave=()=>card.dispatchEvent(new PointerEvent('pointerout',{bubbles:true,pointerType:'mouse',relatedTarget:document.body}));
-            enter(); await new Promise(resolve=>setTimeout(resolve,600));
-            assert(!hover.matches(':popover-open'), 'hover preview does not open before one second');
-            leave(); await new Promise(resolve=>setTimeout(resolve,450));
-            assert(!hover.matches(':popover-open'), 'leaving before one second cancels hover preview');
-            enter(); await wait(()=>hover.matches(':popover-open'));
-            assert(hover.querySelector('img').src===source && getComputedStyle(hover).pointerEvents==='none' && !document.getElementById('preview').open, 'one-second hover enlarges the existing thumbnail without a new full-size request or modal');
-            window.dispatchEvent(new Event('scroll'));
-            assert(!hover.matches(':popover-open'), 'scrolling immediately closes hover preview');
-            enter(); card.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'mouse'}));
-            await new Promise(resolve=>setTimeout(resolve,1050));
-            assert(!hover.matches(':popover-open'), 'pointer press cancels the pending hover preview');
             window.desktop.list=async()=>({photos:rows.map((p,i)=>i===0?{...p,title:'更新的照片信息'}:p),hasMore:false,cached:false});
             document.getElementById('search').dispatchEvent(new Event('submit',{cancelable:true}));
             await wait(()=>document.querySelector('#grid img')!==image);
@@ -311,6 +322,79 @@
             await wait(()=>document.querySelector('#grid article').dataset.key==='smooth-5');
             assert(document.querySelector('#grid .photo').dataset.index==='0' && document.querySelectorAll('#grid article').length===6, 'reordered results keep card indices aligned with the current photo list');
             window.desktop.list=oldList;
+        }
+        {
+            const original=window.desktop.list, previousCollections=window.desktop.collections, previousCover=window.desktop.collectionCover, previousImport=window.desktop.importCollection, previousGroup=window.desktop.groupPhotos;
+            const requests=[];
+            window.desktop.list=async(q,p,_refresh,filters)=>{
+                requests.push({q,p,filters});
+                return {photos:Array.from({length:18},(_,i)=>({...fixture,id:`discover-${p}-${i}`})),hasMore:p===1,cached:false};
+            };
+            auto.checked=false;auto.dispatchEvent(new Event('change'));
+            document.getElementById('topics').click();
+            const discovery=document.getElementById('topic-dialog');
+            assert(discovery.open && document.getElementById('topics').textContent==='发现','discovery opens a dedicated theme, color and orientation picker');
+            document.querySelector('[name=discovery-theme][value=coast]').checked=true;
+            document.querySelector('[name=discovery-color][value=blue]').checked=true;
+            document.querySelector('[name=discovery-orientation][value=portrait]').checked=true;
+            document.getElementById('discovery-form').requestSubmit();
+            await wait(()=>requests.length===1 && document.querySelector('#grid article')?.dataset.key==='discover-1-0');
+            assert(requests[0].q==='coast ocean' && requests[0].filters.color==='blue' && requests[0].filters.orientation==='portrait' && document.getElementById('group-title').textContent==='海岸 · 蓝 · 竖屏','discovery combines the selected theme, color and orientation in the API request and visible label');
+            document.getElementById('more').click();
+            await wait(()=>requests.length===2 && document.querySelectorAll('#grid article').length===36);
+            assert(requests[1].p===2 && requests[1].filters.color==='blue' && requests[1].filters.orientation==='portrait','pagination retains all discovery filters');
+            document.getElementById('local').click();document.getElementById('online').click();
+            assert(requests.length===2 && document.getElementById('online').classList.contains('selected') && document.getElementById('group-title').classList.contains('hidden'),'featured navigation restores its own view without retaining discovery filters');
+            document.getElementById('topics').click();document.getElementById('discovery-form').requestSubmit();
+            assert(requests.length===2 && document.getElementById('group-title').textContent==='海岸 · 蓝 · 竖屏' && document.querySelectorAll('#grid article').length===36,'reopening the same discovery restores its photos, page and filters without another request');
+            document.getElementById('clear-discovery').click();
+            await wait(()=>requests.length===3);
+            assert(requests[2].q==='' && requests[2].filters.color==='' && requests[2].filters.orientation==='landscape','clearing discovery returns to default landscape results without leaking old filters');
+            document.getElementById('topics').click();
+            const outside=(type)=>discovery.dispatchEvent(new (type==='pointerdown'?PointerEvent:MouseEvent)(type,{bubbles:true,button:0,clientX:8,clientY:8}));
+            const inside=discovery.getBoundingClientRect();
+            discovery.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0,clientX:inside.left+20,clientY:inside.top+20}));
+            outside('click');
+            assert(discovery.open,'dragging from inside a sheet to its backdrop does not dismiss it');
+            outside('pointerdown');outside('click');
+            assert(!discovery.open,'clicking the sheet backdrop closes discovery without requiring X');
+            const originalTopicRequest=window.desktop.topics;let rejectTopic;
+            window.desktop.topics=()=>new Promise((_resolve,reject)=>{rejectTopic=reject;});
+            document.getElementById('topics').click();document.getElementById('more-topics').click();
+            outside('pointerdown');outside('click');rejectTopic(Error('无法连接 Unsplash，请检查网络后重试'));
+            await new Promise(resolve=>setTimeout(resolve,50));
+            assert(!discovery.open && !document.getElementById('network-dialog').open,'a topic request failing after backdrop dismissal does not reopen a network modal');
+            window.desktop.topics=originalTopicRequest;
+            let invalidFilter=false;
+            try{await original('nature',1,false,{color:'not-a-color',orientation:'portrait'});}catch(e){invalidFilter=String(e).includes('颜色');}
+            assert(invalidFilter,'native search boundary rejects an unsupported color before requesting Unsplash');
+            const groups=[{id:'42',title:'Landscape',count:12},{id:'43',title:'Empty Collection',count:0,cover:''}];
+            let coverRequests=0;
+            window.desktop.collections=async()=>groups;
+            window.desktop.collectionCover=async id=>{coverRequests++;const group=groups.find(g=>g.id===id);group.cover='https://images.unsplash.com/collection-fixture?w=400';return group.cover;};
+            window.desktop.groupPhotos=async(kind,id)=>({photos:[{...fixture,id:'collection-'+id}],hasMore:false,cached:false});
+            document.getElementById('collections').click();
+            await wait(()=>document.querySelector('#collection-list [data-group="42"] img'));
+            const collectionCard=document.querySelector('#collection-list [data-group="42"]');
+            assert(collectionCard.querySelector('img').dataset.src.includes('images.unsplash.com/collection-fixture') && collectionCard.textContent.includes('Landscape') && coverRequests===1,'legacy imported collection obtains its own cover and becomes a labeled clickable image card');
+            assert(!document.querySelector('#collection-list [data-group="43"] img') && document.querySelector('#collection-list [data-group="43"]').textContent.includes('Empty Collection'),'empty collection keeps an accessible placeholder card');
+            collectionCard.click();
+            await wait(()=>document.getElementById('group-title').textContent==='Landscape' && document.querySelector('#grid article')?.dataset.key==='collection-42');
+            assert(!document.getElementById('collection-dialog').open,'clicking a collection cover opens that collection');
+            document.getElementById('collections').click();
+            await wait(()=>document.querySelector('#collection-list [data-group="42"] img'));
+            assert(coverRequests===1,'reopening a collection with a known cover avoids another metadata request');
+            let finishImport;
+            window.desktop.importCollection=()=>new Promise(resolve=>{finishImport=resolve;});
+            document.getElementById('collection-value').value='99';
+            document.getElementById('collection-form').requestSubmit();
+            const collectionDialog=document.getElementById('collection-dialog');
+            collectionDialog.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0,clientX:8,clientY:8}));
+            collectionDialog.dispatchEvent(new MouseEvent('click',{bubbles:true,button:0,clientX:8,clientY:8}));
+            finishImport({id:'99',title:'Late collection',count:1,cover:''});
+            await new Promise(resolve=>setTimeout(resolve,50));
+            assert(!collectionDialog.open && document.getElementById('group-title').textContent==='Landscape','dismissed collection import does not navigate when its async result arrives');
+            window.desktop.list=original;window.desktop.collections=previousCollections;window.desktop.collectionCover=previousCover;window.desktop.importCollection=previousImport;window.desktop.groupPhotos=previousGroup;
         }
         if (window.__WBSPLASH_VERIFY_UPDATE__) {
             const result = await window.__TAURI_INTERNALS__.invoke('desktop', {operation:'smoke-verify-update', args:[]});
