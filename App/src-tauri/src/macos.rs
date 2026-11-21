@@ -10,14 +10,18 @@ use window_vibrancy::{
 #[derive(Default)]
 pub struct Material(Mutex<Option<(&'static str, bool)>>);
 
-pub fn appearance(window: &tauri::WebviewWindow) -> (String, bool, &'static str) {
+pub fn appearance(
+    window: &tauri::WebviewWindow,
+    allow_glass: bool,
+) -> (String, bool, &'static str) {
     // AppKit must only be called on the event-loop thread, including theme IPC requests.
     if MainThreadMarker::new().is_none() {
         return ("#007aff".into(), false, "solid");
     }
     let workspace = NSWorkspace::sharedWorkspace();
     let reduced = workspace.accessibilityDisplayShouldReduceMotion();
-    let solid = workspace.accessibilityDisplayShouldReduceTransparency()
+    let solid = !allow_glass
+        || workspace.accessibilityDisplayShouldReduceTransparency()
         || workspace.accessibilityDisplayShouldIncreaseContrast();
     let accent = NSColor::controlAccentColor()
         .colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())

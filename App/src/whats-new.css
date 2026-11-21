@@ -1,11 +1,26 @@
-.release-art-photos{height:148px;background:none;isolation:isolate;margin-bottom:20px}
-.release-photo-back,.release-photo-front{position:absolute;width:174px;height:100px;border-radius:10px;border:1px solid var(--line);background:var(--soft)}
-.release-photo-back{transform:translate(-19px,-6px) rotate(-9deg);opacity:.55}
-.release-photo-front{transform:translate(12px,-6px) rotate(3deg);overflow:hidden;background:color-mix(in srgb,var(--accent),var(--mac-surface,#fff) 90%);box-shadow:0 8px 22px #00000012}
-.release-photo-front svg{width:100%;height:100%;color:var(--accent)}
-.release-photo-front circle{fill:currentColor;opacity:.5}.release-photo-front path{fill:currentColor;opacity:.18}
-.release-photo-focus{position:absolute;inset:8px;border:1px solid color-mix(in srgb,var(--accent),transparent 55%);border-radius:5px}
-.release-photo-note{position:absolute;bottom:0;font-size:12px;letter-spacing:.2px;color:var(--muted)}
-.release-palette{position:absolute;display:flex;gap:5px;right:calc(50% - 128px);bottom:32px;padding:6px;background:var(--mac-surface,#fff);border:1px solid var(--line);border-radius:18px;box-shadow:0 2px 8px #00000012}.release-palette i{width:17px;height:17px;border-radius:50%;background:#427db5}.release-palette i:nth-child(2){background:#528367}.release-palette i:nth-child(3){background:#cf8a51}
-[data-platform=macos] .release-photo-back,[data-platform=macos] .release-photo-front{border-radius:14px}
-@media(forced-colors:active){.release-photo-front,.release-photo-back,.release-photo-focus{border-color:CanvasText}.release-photo-front svg{color:CanvasText}}
+.release-appearance-art{height:142px;background:none;isolation:isolate;margin:12px 0 20px}
+.release-window{position:absolute;width:170px;height:104px;border:1px solid #60748055;border-radius:8px;overflow:hidden;box-shadow:0 8px 20px #00000014;transition:transform 250ms var(--ease-out),opacity 250ms var(--ease-out)}
+.release-window-bar{display:block;height:16px;border-bottom:1px solid #80929e33;background:#ffffff40}
+.release-window-bar::after{content:'';display:block;width:23px;height:3px;border-radius:2px;margin:6px 8px;background:#7f959b66}
+.release-window svg{display:block;width:100%;height:calc(100% - 16px)}
+.release-window circle{fill:currentColor;opacity:.75}.release-window path{fill:currentColor;opacity:.45}.release-window path:last-child{opacity:.18}
+.release-day{background:#edf5fa;color:#698d9b;transform:translate(-65px,-8px) rotate(-7deg)}
+.release-night{background:#202b38;color:#b3d5ea;transform:translate(60px,0) rotate(6deg)}
+.release-night .release-window-bar{background:#ffffff09}
+.release-night circle{fill:#f3e6bd}
+.release-glass-sample{position:absolute;left:calc(50% + 75px);top:64px;width:48px;height:42px;display:grid;place-items:center;border:1px solid #ffffff88;border-radius:10px;background:#ffffff33;backdrop-filter:blur(8px);box-shadow:0 3px 12px #00000015}
+.release-glass-sample i{width:16px;height:16px;border:1px solid #fff;border-radius:50%;background:#ffffff40}
+.release-light-note{position:absolute;bottom:0;font-size:12px;color:var(--muted)}
+.release-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.release-sheet .release-bottom{align-items:center;margin-top:20px;gap:12px}
+.release-sheet .release-highlights li{padding-top:10px;padding-bottom:10px}
+[data-platform=macos] .release-window{border-radius:14px}
+[data-material=solid] .release-glass-sample{backdrop-filter:none;background:#607e90}
+[data-contrast=high] .release-window{border-color:var(--line);box-shadow:none}
+[data-contrast=high] .release-day,[data-contrast=high] .release-night{background:#000;color:#fff}
+[data-contrast=high] .release-glass-sample{background:#202020;border-color:var(--line);backdrop-filter:none}
+@starting-style{.release-sheet[open] .release-day{opacity:0;transform:translate(-75px,0) rotate(-9deg)}.release-sheet[open] .release-night{opacity:0;transform:translate(70px,8px) rotate(8deg)}}
+[data-motion=reduced] .release-window{transition:none}
+@media(prefers-reduced-motion:reduce){.release-window{transition:none}}
+@media(max-width:520px){.release-sheet .release-bottom{align-items:flex-start;flex-direction:column}.release-actions{align-self:flex-end}}
+@media(forced-colors:active){.release-window,.release-day,.release-night,.release-glass-sample{background:Canvas;color:CanvasText;border-color:CanvasText;box-shadow:none;backdrop-filter:none}.release-glass-sample i{border-color:CanvasText}}

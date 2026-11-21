@@ -11,7 +11,13 @@
         assert(localStorage.getItem('wbsplash.seenRelease') === null, 'test WebView has an independent fresh release state');
         await wait(() => document.getElementById('whats-new')?.open);
         assert(document.getElementById('release-title').textContent.trim().length > 0 && document.querySelectorAll('#release-highlights li').length >= 3, 'new release postcard shows bundled highlights');
-        assert(document.getElementById('release-title').textContent==='从颜色，发现风景。' && document.querySelector('.release-photo-front svg') && document.querySelectorAll('.release-palette i').length===3 && document.querySelector('#release-highlights li').textContent.includes('主题'), '0.3.0 postcard shows the color palette and current discovery highlights');
+        assert(document.getElementById('release-title').textContent==='让风景，适应你的光。' && document.querySelectorAll('.release-window svg').length===2 && document.querySelector('.release-glass-sample') && document.querySelectorAll('#release-highlights li').length===3 && document.querySelector('#release-highlights li').textContent.includes('跟随系统'), '0.4.0 postcard has its own light-dark landscape artwork and three current appearance highlights');
+        const releaseCard=document.getElementById('whats-new');
+        const modeBeforeCard=document.documentElement.dataset.motion;
+        document.documentElement.dataset.motion='reduced';
+        assert(getComputedStyle(document.querySelector('.release-window')).transitionDuration==='0s','release artwork respects the native reduced-motion preference');
+        document.documentElement.dataset.motion=modeBeforeCard;
+        assert(document.getElementById('start-release').getBoundingClientRect().bottom<=releaseCard.getBoundingClientRect().bottom-12,'three concise highlights keep the main release action visible in the default small window');
         document.getElementById('start-release').click();
         await wait(() => !document.getElementById('whats-new').open);
         const firstReleaseVersion = await window.desktop.updateVersion();
@@ -21,6 +27,69 @@
         let noSavedFolder = false;
         try { await window.desktop.openSavedFolder(); } catch { noSavedFolder = true; }
         assert(noSavedFolder, 'native folder action refuses to open a path before a successful save');
+        {
+            const root=document.documentElement;
+            const initial=await window.desktop.theme();
+            assert(initial.preferences.mode==='system' && initial.preferences.glass && !initial.preferences.highContrast,'fresh native appearance defaults follow the system with glass enabled');
+            const changed=await window.desktop.setAppearance({mode:'dark',glass:false,highContrast:true});
+            assert(changed.dark && changed.contrast && changed.material==='solid' && changed.materialReason==='disabled','native dark high contrast clears native material when glass is off');
+            assert((await window.desktop.theme()).preferences.mode==='dark','native appearance preference survives a subsequent IPC read');
+            let rejected=false;
+            try {await window.desktop.setAppearance({mode:'sepia',glass:true,highContrast:false});}catch{rejected=true;}
+            assert(rejected && (await window.desktop.theme()).preferences.mode==='dark','invalid appearance is rejected without replacing stored preferences');
+            await window.desktop.setAppearance(initial.preferences);
+            document.getElementById('settings').click();
+            await wait(()=>document.getElementById('preferences').open && !document.getElementById('appearance-glass').disabled);
+            const choose=async(mode)=>{
+                document.querySelector(`input[name="appearance-mode"][value="${mode}"]`).click();
+                await wait(()=>!document.getElementById('appearance-glass').disabled && document.querySelector(`input[name="appearance-mode"][value="${mode}"]`).checked && root.dataset.theme===(mode==='system'?root.dataset.theme:mode));
+            };
+            await choose('light');
+            assert(root.dataset.theme==='light' && getComputedStyle(root).colorScheme==='light','light setting updates the actual WebView and native controls');
+            await wait(()=>getComputedStyle(document.getElementById('forget')).backgroundColor==='rgb(255, 255, 255)');
+            assert(getComputedStyle(document.getElementById('forget')).color==='rgb(66, 66, 66)','light secondary buttons resolve to a readable light surface and dark text');
+            assert(getComputedStyle(document.getElementById('appearance-glass')).appearance==='none' && getComputedStyle(document.getElementById('appearance-glass'),'::before').content!=='none','appearance switches render a track and thumb while keeping native input semantics');
+            await choose('dark');
+            assert(root.dataset.theme==='dark' && getComputedStyle(root).colorScheme==='dark','dark setting updates the actual WebView and native controls');
+            document.getElementById('appearance-contrast').click();
+            await wait(()=>!document.getElementById('appearance-contrast').disabled && root.dataset.contrast==='high');
+            assert(root.dataset.material==='solid' && getComputedStyle(document.querySelector('.toolbar')).backgroundColor==='rgb(0, 0, 0)' && getComputedStyle(document.getElementById('preferences')).color==='rgb(255, 255, 255)','high contrast renders black surfaces and white text, with native glass paused');
+            const luminance=color=>{const c=color.match(/[\d.]+/g).slice(0,3).map(v=>Number(v)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);return c[0]*.2126+c[1]*.7152+c[2]*.0722;};
+            const ratio=(a,b)=>{const values=[luminance(a),luminance(b)].sort((a,b)=>b-a);return (values[0]+.05)/(values[1]+.05);};
+            const hintStyle=getComputedStyle(document.getElementById('contrast-hint'));
+            const primaryStyle=getComputedStyle(document.getElementById('connect'));
+            assert(ratio(hintStyle.color,'rgb(0,0,0)')>=7 && ratio(primaryStyle.color,primaryStyle.backgroundColor)>=7,`actual high contrast secondary text and primary button exceed 7:1 (${hintStyle.color}; ${primaryStyle.color} on ${primaryStyle.backgroundColor})`);
+            const platform=root.dataset.platform;
+            root.dataset.platform='macos';
+            assert(getComputedStyle(root).backgroundColor==='rgb(0, 0, 0)' && getComputedStyle(document.getElementById('preferences')).backgroundColor==='rgb(0, 0, 0)' && getComputedStyle(root).getPropertyValue('--muted').trim()==='#d6d6d6','macOS selectors preserve the black high contrast palette instead of overriding it with the regular dark surface');
+            root.dataset.platform=platform;
+            const visible=document.querySelector('input[name="appearance-mode"]');
+            visible.focus();
+            assert(document.activeElement===visible && visible.labels.length===1,'theme radios retain native labels and keyboard focus');
+            await choose('light');
+            assert(root.dataset.contrast==='normal' && (await window.desktop.theme()).preferences.highContrast,'high contrast preference is remembered but inactive in light mode');
+            document.getElementById('appearance-glass').click();
+            await wait(()=>!document.getElementById('appearance-glass').disabled && root.dataset.material==='solid');
+            assert(getComputedStyle(document.querySelector('.toolbar')).backdropFilter==='none','glass toggle removes toolbar blur as well as native material');
+            await choose('system');
+            assert((await window.desktop.theme()).preferences.mode==='system','system mode restores native system theme following');
+            const nativeTheme=window.desktop.theme;
+            const followed=await nativeTheme();
+            window.desktop.theme=async()=>({...followed,dark:false,contrast:false,material:'solid'});
+            window.dispatchEvent(new Event('focus'));
+            await wait(()=>root.dataset.theme==='light');
+            window.desktop.theme=async()=>({...followed,dark:true,contrast:true,material:'solid'});
+            window.dispatchEvent(new Event('focus'));
+            await wait(()=>root.dataset.theme==='dark' && root.dataset.contrast==='high');
+            assert(document.querySelector('input[name="appearance-mode"][value="system"]').checked,'simulated system light and dark changes update the UI without replacing the follow-system preference');
+            window.desktop.theme=nativeTheme;
+            document.getElementById('close-settings').click();
+            await wait(()=>!document.getElementById('preferences').open);
+            await window.desktop.setAppearance(initial.preferences);
+            // Re-enter the UI path so the final preferences and DOM agree.
+            window.dispatchEvent(new Event('focus'));
+            await wait(()=>root.dataset.contrast==='normal');
+        }
         document.getElementById('local').click();
         await wait(() => document.querySelectorAll('#grid .photo').length === 1);
         const thumb = document.querySelector('#grid img');
@@ -114,7 +183,12 @@
         document.getElementById('auto-update').checked = false;
         document.getElementById('view-release').click();
         assert(document.getElementById('whats-new').open, 'release postcard can be reopened from settings');
-        document.getElementById('close-release').click();
+        releaseCard.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0,clientX:5,clientY:5}));
+        releaseCard.dispatchEvent(new MouseEvent('click',{bubbles:true,button:0,clientX:5,clientY:5}));
+        assert(!releaseCard.open && document.getElementById('preferences').open,'release postcard backdrop closes only the top card and retains settings');
+        document.getElementById('view-release').click();
+        document.getElementById('release-appearance').click();
+        assert(!releaseCard.open && document.getElementById('preferences').open && document.getElementById('preferences').scrollTop===0 && document.activeElement.name==='appearance-mode','adjust appearance closes the postcard, scrolls settings to the theme section and restores keyboard focus');
         document.getElementById('check-update').click();
         await wait(() => document.getElementById('update-dialog').open);
         assert(!document.getElementById('update-notes').querySelector('script') && document.getElementById('update-notes').textContent.includes('<script>'), 'update notes render as text, never executable markup');

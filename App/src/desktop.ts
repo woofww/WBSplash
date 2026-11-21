@@ -17,7 +17,7 @@ if (isTauri()) {
         list: call('list'), importLocal: call('import-local'), openDirectory: call('open-directory'),
         localLibrary: call('local-library'), localPreview: call('local-preview'), save: call('save'), wallpaper: call('wallpaper'), openSavedFolder: call('open-saved-folder'),
         cacheStats: call('cache-stats'), clearCache: call('clear-cache'), openLink: call('open-link'),
-        theme: call('theme'), topics: call('topics'), groupPhotos: call('group-photos'),
+        theme: call('theme'), setAppearance: call('set-appearance'), topics: call('topics'), groupPhotos: call('group-photos'),
         collections: call('collections'), importCollection: call('import-collection'),
         collectionCover: call('collection-cover'),
         windowControl: call('window-control'),
@@ -31,10 +31,11 @@ if (isTauri()) {
             const pending = listen('theme-changed', event => callback(event.payload));
             const update = () => { void methods.theme().then(callback).catch(console.error); };
             const media = matchMedia('(prefers-color-scheme: dark)');
-            media.addEventListener('change', update);
+            const accessibility = [matchMedia('(forced-colors: active)'), matchMedia('(prefers-contrast: more)'), matchMedia('(prefers-reduced-transparency: reduce)')];
+            for (const query of [media, ...accessibility]) query.addEventListener('change', update);
             window.addEventListener('focus', update);
             void pending.then(unlisten => { if (disposed) unlisten(); });
-            return () => { disposed = true; void pending.then(fn => fn()); media.removeEventListener('change', update); window.removeEventListener('focus', update); };
+            return () => { disposed = true; void pending.then(fn => fn()); for (const query of [media, ...accessibility]) query.removeEventListener('change', update); window.removeEventListener('focus', update); };
         },
         onCommand(callback: (command: string) => void) {
             const pending = listen<string>('app-command', event => callback(event.payload));

@@ -3,6 +3,7 @@ import './fluent.css';
 import './macos.css';
 import './hover-preview.css';
 import './discovery.css';
+import './appearance.css';
 import './desktop';
 import { mountLazyImages } from './lazy-images';
 import { renderGallery } from './gallery';
@@ -15,6 +16,7 @@ import { mountScrollLoading } from './scroll-loading';
 import { displayImage } from './display-image';
 import { imageTransform } from './motion';
 import { mountUpdater } from './updater';
+import { mountAppearance, type AppearancePreferences, type SystemTheme } from './appearance';
 import appIcon from '../assets/icon.svg?url';
 type Photo = {
     id: string;
@@ -39,14 +41,6 @@ type Topic = {
     title: string;
     count: number;
     cover?: string;
-};
-type SystemTheme = {
-    platform?: 'windows' | 'macos';
-    dark: boolean;
-    accent: string;
-    onAccent: string;
-    reducedMotion: boolean;
-    material?: 'acrylic' | 'liquid-glass' | 'vibrancy' | 'solid';
 };
 type Connection = {
     configured: boolean;
@@ -88,6 +82,7 @@ declare global {
                 folder?: boolean;
             }>;
             theme(): Promise<SystemTheme>;
+            setAppearance(value: AppearancePreferences): Promise<SystemTheme>;
             onTheme(callback: (theme: SystemTheme) => void): () => void; onCommand(callback: (command: string) => void): () => void;
             topics(page: number): Promise<Topic[]>;
             groupPhotos(kind: string, id: string, page: number): Promise<{
@@ -628,7 +623,11 @@ $('network-later').onclick = () => networkDialog.close();
 $('network-retry').onclick = () => { const retry = networkRetry; networkDialog.close(); retry?.(); };
 networkDialog.onclose = () => { if (!networkDialog.open) networkRetry = null; };
 window.addEventListener('offline', () => { if (section === 'online') showNetworkFailure('网络暂时不可用', () => void load(false, true)); });
-function applyTheme(theme: SystemTheme) { const root = document.documentElement; if (theme.platform) root.dataset.platform = theme.platform; root.dataset.material = theme.material || 'solid'; root.dataset.theme = theme.dark ? 'dark' : 'light'; root.dataset.motion = theme.reducedMotion ? 'reduced' : 'normal'; root.style.setProperty('--accent', theme.accent); root.style.setProperty('--on-accent', theme.onAccent); root.style.colorScheme = theme.dark ? 'dark' : 'light'; $('search').classList.toggle('hidden', section === 'local' || !searchOpen); }
+const updateAppearance = api ? mountAppearance(api) : undefined;
+$('settings-title').textContent = '设置';
+$('settings').setAttribute('aria-label', '设置');
+$('settings').title = '设置';
+function applyTheme(theme: SystemTheme) { updateAppearance?.(theme); $('search').classList.toggle('hidden', section === 'local' || !searchOpen); }
 paint();
 if (!api) {
     status('请从 WBSplash 桌面应用打开此界面，浏览器预览无法访问系统功能。', true);

@@ -1,0 +1,55 @@
+.appearance-settings{margin-top:18px;border-bottom:1px solid var(--line);padding-bottom:12px}
+.appearance-settings h3{font-size:14px;margin:0 0 14px;font-weight:600}
+.theme-options{display:flex;gap:6px;flex-wrap:wrap;margin:0;padding:0;border:0;min-width:0}
+.theme-options legend{font-size:12px;color:var(--muted);margin-bottom:10px}
+.sheet .theme-option{position:relative;display:inline-flex;margin:0;cursor:pointer}
+.sheet .theme-option input{position:absolute;opacity:0;width:1px;height:1px;padding:0;margin:0}
+.theme-option span{padding:7px 14px;border:1px solid var(--line);border-radius:6px;font-size:13px}
+.theme-option input:checked+span{background:var(--soft);border-color:var(--accent);box-shadow:inset 0 -2px var(--accent)}
+.theme-option input:focus-visible+span{outline:2px solid var(--accent);outline-offset:3px}
+.theme-option input:disabled+span{opacity:.6}
+.appearance-settings .browse-setting{padding-top:14px;margin-top:16px;justify-content:space-between}
+.appearance-settings .browse-setting>div{flex:1}
+.sheet .appearance-settings .browse-setting label{margin:0;font-size:14px;font-weight:600}
+.appearance-settings .browse-setting input{padding:0}
+.appearance-settings #appearance-status{margin:12px 0 0;min-height:18px}
+.appearance-settings #appearance-status:empty{display:none}
+.sheet .appearance-settings input[type=checkbox]{appearance:none;position:relative;width:40px;height:22px;border:1px solid #888;border-radius:12px;background:transparent;transition:background 140ms;cursor:pointer}
+.sheet .appearance-settings input[type=checkbox]::before{content:'';position:absolute;left:3px;top:3px;width:14px;height:14px;background:currentColor;border-radius:50%;transition:transform 140ms}
+.sheet .appearance-settings input[type=checkbox]:checked{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.sheet .appearance-settings input[type=checkbox]:checked::before{transform:translateX(18px)}
+[data-platform=macos] .sheet .appearance-settings input[type=checkbox]{height:24px;width:42px;border-radius:14px}
+[data-platform=macos] .sheet .appearance-settings input[type=checkbox]::before{top:3px;width:16px;height:16px}
+:root[data-platform] .primary{background:var(--accent);color:var(--on-accent)}
+:root[data-platform] .primary:hover{background:var(--accent);filter:brightness(.96)}
+[data-platform=macos] .theme-option span{border-radius:18px;background:var(--mac-surface)}
+[data-platform=macos] .theme-option input:checked+span{background:var(--mac-selected);box-shadow:var(--mac-shadow)}
+/* One native background spans the window. Solid mode removes in-app blur too. */
+:root[data-material=solid] .toolbar,:root[data-material=solid] .sheet,:root[data-material=solid] .sheet::backdrop,:root[data-material=solid] .preview::backdrop,:root[data-material=solid] .photo-bar{backdrop-filter:none}
+:root[data-material=solid] .photo-bar{background:#242428}
+:root[data-platform][data-contrast=high]{color:#fff;background:#000;--muted:#d6d6d6;--line:#a6a6a6;--soft:#202020;--mac-surface:#000;--mac-selected:#202020;--mac-hover:#202020;--mac-shadow:none;--accent:#8fd3ff!important;--on-accent:#000!important}
+:root[data-platform][data-contrast=high] body,:root[data-platform][data-contrast=high] #app,:root[data-platform][data-contrast=high] main,:root[data-platform][data-contrast=high] .toolbar,:root[data-platform][data-contrast=high] .sheet,:root[data-platform][data-contrast=high] .photo-bar{background:#000;color:#fff;backdrop-filter:none;box-shadow:none}
+:root[data-platform][data-contrast=high] #app::before{display:none}
+:root[data-platform][data-contrast=high] button,:root[data-platform][data-contrast=high] input{transition:none}
+:root[data-platform][data-contrast=high] input::before{transition:none}
+:root[data-platform][data-contrast=high] .appearance-settings input[type=checkbox]:checked{background:var(--accent);color:#000}
+:root[data-platform][data-contrast=high] .sheet,:root[data-platform][data-contrast=high] .photo-bar,:root[data-platform][data-contrast=high] .collection-card{border:1px solid var(--line)}
+:root[data-platform][data-contrast=high] .sheet input,:root[data-platform][data-contrast=high] #search,:root[data-platform][data-contrast=high] #query,:root[data-platform][data-contrast=high] .quiet,:root[data-platform][data-contrast=high] .small,:root[data-platform][data-contrast=high] .choice,:root[data-platform][data-contrast=high] .theme-option span,:root[data-platform][data-contrast=high] .discovery-chip>span{background:#000;color:#fff;border-color:var(--line);box-shadow:none}
+:root[data-platform][data-contrast=high] .primary,:root[data-platform][data-contrast=high] .photo-actions .primary{background:var(--accent);color:#000;border-color:var(--accent)}
+:root[data-platform][data-contrast=high] .primary:hover{background:#b8e3ff;filter:none}
+:root[data-platform][data-contrast=high] .icon,:root[data-platform][data-contrast=high] .tab,:root[data-platform][data-contrast=high] .storage-total strong,:root[data-platform][data-contrast=high] .empty h2{color:#fff}
+:root[data-platform][data-contrast=high] .hint,:root[data-platform][data-contrast=high] .sheet>p,:root[data-platform][data-contrast=high] .choice small,:root[data-platform][data-contrast=high] .choice>span:last-child,:root[data-platform][data-contrast=high] .photo-caption>div,:root[data-platform][data-contrast=high] #dimensions,:root[data-platform][data-contrast=high] #save-status,:root[data-platform][data-contrast=high] .folder-name{color:var(--muted)}
+:root[data-platform][data-contrast=high] .tab.selected,:root[data-platform][data-contrast=high] input:checked+span{color:#fff;background:#202020;border-color:var(--accent)}
+:root[data-platform][data-contrast=high] :is(button,input):focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+:root[data-platform][data-contrast=high] button:disabled{opacity:1;color:#a6a6a6;border-color:#737373}
+:root[data-platform][data-contrast=high] .preview::backdrop{background:#000}
+:root[data-platform][data-contrast=high] .preview .close{background:#000;color:#fff;border:1px solid var(--line)}
+:root[data-platform][data-contrast=high] .sheet::backdrop{background:#000b;backdrop-filter:none}
+@media(forced-colors:active){
+ :root[data-platform][data-theme]{background:Canvas;color:CanvasText;--muted:CanvasText;--line:ButtonText;--soft:Canvas;--accent:Highlight!important;--on-accent:HighlightText!important}
+ :root[data-platform][data-theme] body,:root[data-platform][data-theme] #app,:root[data-platform][data-theme] main,:root[data-platform][data-theme] .toolbar,:root[data-platform][data-theme] .sheet,:root[data-platform][data-theme] .photo-bar,:root[data-platform][data-theme] #search,:root[data-platform][data-theme] #query,:root[data-platform][data-theme] .theme-option span,:root[data-platform][data-theme] .discovery-chip>span{background:Canvas;color:CanvasText;backdrop-filter:none}
+ :root[data-platform][data-theme] .primary,:root[data-platform][data-theme] .quiet,:root[data-platform][data-theme] .small,:root[data-platform][data-theme] .icon,:root[data-platform][data-theme] .sheet input{background:ButtonFace;color:ButtonText;border-color:ButtonText}
+ :root[data-platform][data-theme] .hint,:root[data-platform][data-theme] .sheet>p,:root[data-platform][data-theme] .tab,:root[data-platform][data-theme] .photo-caption>div,:root[data-platform][data-theme] #dimensions{color:CanvasText}
+ :root[data-platform][data-theme] input:checked+span{background:Highlight;color:HighlightText;border-color:Highlight}
+ :root[data-platform][data-theme] #app::before{display:none}
+}

@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod appearance;
 mod core;
 mod library;
 #[cfg(target_os = "macos")]
@@ -19,6 +20,8 @@ use std::{
 use tauri::{Emitter, Manager};
 
 struct Data {
+    appearance: appearance::Preferences,
+    appearance_revision: u64,
     key: String,
     library: Library,
     collections: Vec<Group>,
@@ -96,10 +99,20 @@ async fn read_photos(state: &State, files: Vec<PathBuf>) -> Result<Vec<Photo>> {
     Ok(photos)
 }
 fn theme(window: &tauri::WebviewWindow) -> Value {
-    let dark = window
-        .theme()
-        .map(|t| t == tauri::Theme::Dark)
-        .unwrap_or(false);
+    let (preferences, revision) = window
+        .state::<State>()
+        .data
+        .lock()
+        .map(|data| (data.appearance.clone(), data.appearance_revision))
+        .unwrap_or_default();
+    let dark = preferences.dark(
+        window
+            .theme()
+            .map(|t| t == tauri::Theme::Dark)
+            .unwrap_or(false),
+    );
+    let contrast = preferences.contrast(dark);
+    let allow_glass = preferences.glass && !contrast;
     #[allow(unused_mut)]
     #[cfg(not(target_os = "macos"))]
     let mut accent = "#0067c0".to_string();
@@ -110,7 +123,15 @@ fn theme(window: &tauri::WebviewWindow) -> Value {
     #[cfg(not(target_os = "macos"))]
     let mut material = "solid";
     #[cfg(target_os = "macos")]
-    let (accent, reduced, material) = macos::appearance(window);
+    let (accent, reduced, material) = macos::appearance(window, allow_glass);
+    #[allow(unused_mut)]
+    let mut material_reason = if !preferences.glass {
+        "disabled"
+    } else if contrast {
+        "contrast"
+    } else {
+        "unavailable"
+    };
     #[cfg(windows)]
     {
         use winreg::{enums::HKEY_CURRENT_USER, RegKey};
@@ -120,28 +141,25 @@ fn theme(window: &tauri::WebviewWindow) -> Value {
             .and_then(|k| k.get_value::<u32, _>("EnableTransparency"))
             .unwrap_or(0)
             == 1;
-        let high_contrast = user
-            .open_subkey("Control Panel\\Accessibility\\HighContrast")
-            .and_then(|k| k.get_value::<String, _>("Flags"))
-            .ok()
-            .and_then(|v| v.parse::<u32>().ok())
-            .is_none_or(|v| v & 1 != 0);
-        if transparent && !high_contrast {
-            let effects = tauri::utils::config::WindowEffectsConfig {
-                effects: vec![tauri::window::Effect::Acrylic],
-                color: Some(tauri::window::Color(
-                    if dark { 24 } else { 245 },
-                    if dark { 24 } else { 245 },
-                    if dark { 24 } else { 245 },
-                    150,
-                )),
-                ..Default::default()
-            };
-            if window.set_effects(effects).is_ok() {
+        let high_contrast = appearance::contrast_flag(
+            user.open_subkey("Control Panel\\Accessibility\\HighContrast")
+                .and_then(|k| k.get_value::<String, _>("Flags"))
+                .ok(),
+        );
+        if allow_glass && transparent && !high_contrast {
+            let tint = if dark { 24 } else { 245 };
+            if window_vibrancy::apply_acrylic(window, Some((tint, tint, tint, 150))).is_ok() {
                 material = "acrylic";
+            } else {
+                let _ = window_vibrancy::clear_acrylic(window);
             }
         } else {
-            let _ = window.set_effects(None);
+            let _ = window_vibrancy::clear_acrylic(window);
+            if high_contrast {
+                material_reason = "system-contrast";
+            } else if allow_glass && !transparent {
+                material_reason = "system-transparency";
+            }
         }
         if let Ok(dwm) = user.open_subkey("Software\\Microsoft\\Windows\\DWM") {
             if let Ok(value) = dwm.get_value::<u32, _>("AccentColor") {
@@ -168,7 +186,7 @@ fn theme(window: &tauri::WebviewWindow) -> Value {
         }
     };
     let luminance = 0.2126 * linear(1) + 0.7152 * linear(3) + 0.0722 * linear(5);
-    json!({"platform": if cfg!(target_os = "macos") { "macos" } else { "windows" }, "dark": dark, "accent": accent, "onAccent": if luminance > 0.179 { "#000000" } else { "#ffffff" }, "reducedMotion": reduced, "material":material})
+    json!({"platform": if cfg!(target_os = "macos") { "macos" } else { "windows" }, "dark": dark, "accent": accent, "onAccent": if luminance > 0.179 { "#000000" } else { "#ffffff" }, "reducedMotion": reduced, "material":material, "materialReason": if material == "solid" {material_reason} else {"active"}, "contrast": contrast, "preferences":preferences, "revision":revision})
 }
 
 #[tauri::command]
@@ -229,22 +247,50 @@ async fn desktop(
             state.data.lock().map_err(io_error)?.key.clear();
             Ok(json!(true))
         }
-        "theme" => {
-            #[cfg(not(target_os = "macos"))]
-            {
-                Ok(theme(&window))
-            }
-            #[cfg(target_os = "macos")]
-            {
-                let (sender, receiver) = tokio::sync::oneshot::channel();
-                let main_window = window.clone();
-                window
-                    .run_on_main_thread(move || {
-                        let _ = sender.send(theme(&main_window));
-                    })
-                    .map_err(io_error)?;
-                receiver.await.map_err(io_error)
-            }
+        "theme" | "set-appearance" => {
+            let next = if operation == "set-appearance" {
+                Some(
+                    serde_json::from_value::<appearance::Preferences>(
+                        args.first().cloned().ok_or("缺少外观设置")?,
+                    )
+                    .map_err(|_| "外观设置无效")?,
+                )
+            } else {
+                None
+            };
+            let (sender, receiver) = tokio::sync::oneshot::channel();
+            let main_window = window.clone();
+            window
+                .run_on_main_thread(move || {
+                    let result = (|| -> Result<Value> {
+                        if let Some(next) = next {
+                            let state = main_window.state::<State>();
+                            let previous = state.data.lock().map_err(io_error)?.appearance.clone();
+                            main_window
+                                .set_theme(next.native_theme())
+                                .map_err(io_error)?;
+                            if let Err(error) = atomic_write(
+                                &state.config.join("appearance.json"),
+                                &serde_json::to_vec(&next).map_err(io_error)?,
+                            ) {
+                                let _ = main_window.set_theme(previous.native_theme());
+                                return Err(error);
+                            }
+                            {
+                                let mut data = state.data.lock().map_err(io_error)?;
+                                data.appearance = next;
+                                data.appearance_revision += 1;
+                            }
+                            let current = theme(&main_window);
+                            let _ = main_window.emit("theme-changed", &current);
+                            return Ok(current);
+                        }
+                        Ok(theme(&main_window))
+                    })();
+                    let _ = sender.send(result);
+                })
+                .map_err(io_error)?;
+            receiver.await.map_err(io_error)?
         }
         "window-control" => {
             match arg(&args, 0)? {
@@ -737,6 +783,8 @@ fn main() {
             collections.truncate(30);
             app.manage(State {
                 data: Mutex::new(Data {
+                    appearance: read_config(config.join("appearance.json")),
+                    appearance_revision: 0,
                     key,
                     library,
                     collections,
@@ -770,6 +818,16 @@ fn main() {
             }
             #[cfg(target_os = "macos")]
             setup_menu(app)?;
+            if let Some(window) = app.get_webview_window("main") {
+                let native_theme = app
+                    .state::<State>()
+                    .data
+                    .lock()
+                    .map_err(|_| std::io::Error::other("无法读取外观设置"))?
+                    .appearance
+                    .native_theme();
+                window.set_theme(native_theme)?;
+            }
             Ok(())
         })
         .on_page_load(|_window, _payload| {
