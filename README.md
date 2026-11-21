@@ -23,6 +23,7 @@ WBSplash 是一款桌面照片与壁纸应用。默认 **960 × 680** 的小窗�
 ## 目录
 
 - [下载与安装](#下载与安装)
+- [界面预览](#界面预览)
 - [功能亮点](#功能亮点)
 - [首次使用](#首次使用)
 - [两个系统，两种表达](#两个系统两种表达)
@@ -35,7 +36,7 @@ WBSplash 是一款桌面照片与壁纸应用。默认 **960 × 680** 的小窗�
 
 ## 下载与安装
 
-前往 **[Releases](https://github.com/woofww/WBSplash-Updates/releases/latest)** 下载已发布版本。0.3.0 正在构建，发布前下载页仍会显示上一稳定版本。
+前往 **[Releases](https://github.com/woofww/WBSplash-Updates/releases/latest)** 下载已发布版本。[0.3.0](https://github.com/woofww/WBSplash-Updates/releases/tag/v0.3.0) 的 Windows、macOS 构建及发布步骤均已通过。
 
 | 系统 | 安装包 | 安装方式 |
 | --- | --- | --- |
@@ -45,6 +46,24 @@ WBSplash 是一款桌面照片与壁纸应用。默认 **960 × 680** 的小窗�
 Windows 依赖 WebView2 Runtime，缺失时由安装程序引导安装。当前没有提供 Intel Mac、Windows ARM64 或 Linux 安装包。
 
 > macOS 包使用 ad-hoc 签名，尚未 Apple 公证；Windows 尚未配置 Authenticode 签名。系统可能提示无法验证开发者。Tauri 更新签名用于验证应用更新，不替代操作系统的开发者签名或公证。
+
+## 界面预览
+
+以下为 **Windows · 0.3.0 本地构建 · 深色模式**的实际窗口截图，使用在线 Unsplash 照片。macOS 使用独立样式，实机截图待补。
+
+### 让照片成为主角
+
+![Windows 精选图库：紧凑的照片网格与一体化工具栏](Doc/images/windows-gallery.jpg)
+
+### 从主题、颜色和画幅出发
+
+![Windows 发现入口：主题、颜色与画幅组合筛选](Doc/images/windows-discovery.jpg)
+
+### 点开，再看作品与摄影师
+
+![Windows 照片详情：大图、摄影师信息、设为壁纸与保存原图](Doc/images/windows-photo.jpg)
+
+图示摄影作品来自 Unsplash；详情图摄影师为 Pietro De Grandi。截图仅用于展示应用界面。
 
 ## 功能亮点
 
