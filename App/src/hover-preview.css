@@ -1,0 +1,9 @@
+#hover-preview{position:fixed;inset:auto;margin:0;padding:0;border:1px solid #ffffff55;border-radius:12px;overflow:hidden;pointer-events:none;background:#202024;box-shadow:0 12px 38px #00000035;opacity:0;transform:scale(.97);transition:opacity 150ms var(--ease-out),transform 150ms var(--ease-out),display 150ms allow-discrete,overlay 150ms allow-discrete}
+#hover-preview:popover-open{opacity:1;transform:none}
+#hover-preview img{display:block;width:100%;height:100%;object-fit:contain}
+#hover-preview::backdrop{display:none}
+@starting-style{#hover-preview:popover-open{opacity:0;transform:scale(.97)}}
+[data-platform=windows] #hover-preview{border-radius:8px;border-color:#ffffff35}
+[data-platform=macos] #hover-preview{border-radius:16px;border-color:#ffffff60;box-shadow:0 16px 44px #00000030}
+[data-motion=reduced] #hover-preview{transition:none;transform:none}
+@media(prefers-reduced-motion:reduce){#hover-preview{transition:none;transform:none}}

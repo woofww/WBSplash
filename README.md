@@ -73,6 +73,8 @@ npm run tauri -- build --bundles app,dmg
 
 ## 目录
 
+图库支持鼠标悬停1秒放大查看，移开、滚动、点击或按Esc收起，不抢焦点；复用已加载的缩略图，不主动请求原图，因此省流量缩略图放大后的清晰度有限。旧版WebView不支持Popover时禁用悬停，点击预览仍可用。未变化的照片在工具栏重绘和同查询刷新时保留已解码节点；刷新失败保留已有图库，不宣称已在所有设备消除掉帧。
+
 - `App/src/`：共享界面；`desktop.ts` 封装 Tauri 调用与文件 URL。
 - `App/src-tauri/`：窗口配置、Rust 原生逻辑、权限与行为测试。
 - `App/tests/native-smoke.js`：真实 WebView 集成验证，只编译进启用 `native-smoke` feature 的测试构建。

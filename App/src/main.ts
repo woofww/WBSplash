@@ -1,8 +1,11 @@
 import './style.css';
 import './fluent.css';
 import './macos.css';
+import './hover-preview.css';
 import './desktop';
 import { mountLazyImages } from './lazy-images';
+import { renderGallery } from './gallery';
+import { mountHoverPreview } from './hover-preview';
 import { networkNotice } from './network-notice';
 import { mountScrollLoading } from './scroll-loading';
 import { displayImage } from './display-image';
@@ -157,8 +160,9 @@ const errorText = (e: unknown) => String(e instanceof Error ? e.message : e);
 const bytes = (n: number) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`;
 function status(text: string, error = false) { $('status').textContent = text; $('status').className = error ? 'error' : ''; }
 let imageLoader: ReturnType<typeof mountLazyImages> | undefined;
-function paint(append = false) {
-    if (!append) imageLoader?.();
+const closeHoverPreview = mountHoverPreview($('grid'));
+function paint(_append = false) {
+    closeHoverPreview();
     const list = photos();
     $('online').classList.toggle('selected', section === 'online' && !activeGroup);
     $('topics').classList.toggle('selected', section === 'online' && activeGroup?.kind === 'topic');
@@ -171,12 +175,11 @@ function paint(append = false) {
     $('more').classList.toggle('hidden', section === 'local' || !hasMore);
     $<HTMLButtonElement>('more').disabled = loading;
     $('count').textContent = list.length ? `${list.length} 张作品` : '';
-    const start = append ? $('grid').children.length : 0;
-    const cards = list.slice(start).map((p, offset) => { const i = start + offset; return `<article><button class="photo" data-index="${i}" aria-label="预览 ${escape(p.title)}" style="background:${p.color}"><img data-src="${escape(p.local ? p.thumb : displayImage(p.thumb, false, saveData))}" data-alt="${escape(p.title)}" alt="" loading="eager" decoding="async"><span class="view-hint">查看照片</span></button><div class="caption"><span title="${escape(p.title)}">${escape(p.title)}</span><span>${credit(p, i)}</span></div></article>`; }).join('');
-    if (append) $('grid').insertAdjacentHTML('beforeend', cards); else $('grid').innerHTML = cards;
+    const cards = list.map((p, i) => ({key:p.id, html:`<article><button class="photo" data-index="${i}" aria-label="预览 ${escape(p.title)}" style="background:${p.color}"><img data-src="${escape(p.local ? p.thumb : displayImage(p.thumb, false, saveData))}" data-alt="${escape(p.title)}" alt="" loading="eager" decoding="async"><span class="view-hint">查看照片</span></button><div class="caption"><span title="${escape(p.title)}">${escape(p.title)}</span><span>${credit(p, i)}</span></div></article>`}));
+    renderGallery($('grid'), cards);
     $('empty').classList.toggle('hidden', list.length > 0 || loading);
     $('empty').innerHTML = section === 'local' ? '<h2>你的照片，也值得好好看。</h2><p>打开一个图片文件夹，包含子目录；也可单独添加文件。</p>' : '<h2>下一片风景，等你发现。</h2><p>配置连接后开始浏览，也可以先添加本地照片。</p>';
-    if (append && imageLoader) imageLoader.observe(); else imageLoader = mountLazyImages($('grid'));
+    if (imageLoader) imageLoader.observe(); else imageLoader = mountLazyImages($('grid'));
 }
 async function load(append = false, refresh = false) {
     if (append && (loading || !hasMore || section !== 'online')) return;
@@ -258,7 +261,7 @@ finally {
 } };
 $('online').onclick = () => switchSection('online');
 $('local').onclick = () => switchSection('local');
-$('search').onsubmit = e => { e.preventDefault(); const value = $<HTMLInputElement>('query').value.trim(); rememberView(); requestId++; loading = false; section = 'online'; query = value; searchOpen = true; activeGroup = null; onlinePhotos = []; page = 1; hasMore = false; paint(); window.scrollTo({top:0,behavior:'instant'}); void load(false, true); };
+$('search').onsubmit = e => { e.preventDefault(); const value = $<HTMLInputElement>('query').value.trim(); const sameQuery = section === 'online' && !activeGroup && value === query; rememberView(); requestId++; loading = true; section = 'online'; query = value; searchOpen = true; activeGroup = null; if (!sameQuery) { onlinePhotos = []; page = 1; hasMore = false; } paint(); if (!sameQuery) window.scrollTo({top:0,behavior:'instant'}); void load(false, true); };
 $('more').onclick = () => { void load(true); };
 $('import').onclick = async () => { if (localBusy) return; localControls(true); try {
     const imported = await api.importLocal();
@@ -304,6 +307,7 @@ async function animate(reverse = false) {
     if (!reverse && transition === animation) { animation.cancel(); large.style.transform = ''; }
 }
 async function openPhoto(index: number, button?: HTMLElement) {
+    closeHoverPreview();
     if (closing || index < 0 || index >= photos().length)
         return;
     const token = ++previewToken;

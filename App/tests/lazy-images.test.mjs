@@ -2,6 +2,29 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mountLazyImages } from '../src/lazy-images.ts';
 
+test('gallery replacement releases removed loads and ignores their late callbacks', () => {
+    const original = globalThis.IntersectionObserver;
+    let emit;
+    const detached = [];
+    globalThis.IntersectionObserver = class { constructor(fn) {emit=fn;} observe() {} unobserve(image) {detached.push(image);} disconnect() {} };
+    const images = Array.from({length:4},(_,i)=>({dataset:{src:'fixture-'+i},classList:{add(){}},removeAttribute(name){delete this[name];}}));
+    const attached = new Set(images);
+    const root = {querySelectorAll:()=>[...attached],contains:image=>attached.has(image)};
+    const loader = mountLazyImages(root);
+    try {
+        emit(images.map(target=>({target,isIntersecting:true})));
+        const lateLoad=images[0].onload;
+        attached.delete(images[0]); loader.observe();
+        assert.equal(images[0].src,undefined);
+        assert.ok(detached.includes(images[0]));
+        assert.equal(images[3].dataset.imageState,'loading');
+        lateLoad();
+        assert.notEqual(images[0].dataset.imageState,'loaded');
+        emit([{target:images[0],isIntersecting:true}]);
+        assert.equal(images[0].src,undefined);
+    } finally {loader();globalThis.IntersectionObserver=original;}
+});
+
 test('offscreen images make no request, concurrent loads are bounded and errors release slots', () => {
     let callback; let disconnected = false;
     const original = globalThis.IntersectionObserver;

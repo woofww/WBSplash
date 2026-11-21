@@ -183,6 +183,11 @@ async fn desktop(
     match operation.as_str() {
         #[cfg(feature = "native-smoke")]
         "smoke-verify-update" if smoke_active() => updates::verify_published(&window).await,
+        #[cfg(feature = "native-smoke")]
+        "smoke-focus" if smoke_active() => {
+            window.set_focus().map_err(io_error)?;
+            Ok(json!(true))
+        }
         "update-version" => Ok(json!(env!("CARGO_PKG_VERSION"))),
         "check-update" => updates::check(&window, &window.state::<updates::Updates>()).await,
         "install-update" => updates::install(&window, &window.state::<updates::Updates>()).await,
