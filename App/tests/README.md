@@ -1,18 +1,19 @@
 # Native WebView smoke test
 
-Run from the repository root in PowerShell after installing frontend dependencies and Rust/MSVC:
-
-The automatic runner is `npm --prefix App run test:desktop`. It builds the frontend and native test executable, imposes a timeout and checks the generated report. The equivalent manual commands are:
+Run from the repository root after installing frontend dependencies and Rust/MSVC:
 
 ```powershell
-npm --prefix App run build
-cargo build --manifest-path App/src-tauri/Cargo.toml --features native-smoke
-$env:WBSPLASH_NATIVE_SMOKE = '1'
-$env:WBSPLASH_SMOKE_REPORT = "$PWD\App\test-output\tauri-report.json"
-& .\App\src-tauri\target\debug\wbsplash.exe
-Remove-Item Env:WBSPLASH_NATIVE_SMOKE, Env:WBSPLASH_SMOKE_REPORT
+npm --prefix App run test:desktop
 ```
 
-The executable opens a real system WebView, executes the production UI and Rust IPC, and exits with a report. It uses an isolated temporary configuration/Pictures folder, separate cache subdirectories, a generated PNG source, and a dedicated test credential. It checks asset protocol loading, preview decoding and focus restoration, native save bytes, credential persistence/removal, cache cleaning and theme data. The production build does not include the test script or report command.
+The runner builds the frontend and native test executable, creates a unique workspace directory and checks the generated report. Use the runner instead of launching the test executable directly: it supplies the required `WBSPLASH_SMOKE_ROOT` and report path, isolates the Windows WebView profile, and imposes a timeout.
 
-File chooser interaction, real Unsplash requests, manual animation quality and macOS are separate acceptance checks. A passing smoke report does not verify them. Reports go to the ignored `test-output/` directory.
+All application-controlled test files stay under the ignored repository-root `Temp/`:
+
+- `Temp/Rust/`: Rust unit-test fixtures; individual temporary directories are released after each test.
+- `Temp/Native-smoke/Run-<timestamp>-<pid>/`: independent configuration, Pictures, Images, Metadata, Windows WebView profile and generated PNG fixture. Runs are retained for inspection.
+- `Temp/Reports/tauri-report.json`: latest smoke report, including actual runtime paths. The runner checks that configuration, image cache, metadata and Pictures belong to the selected run.
+
+The executable uses the production UI and Rust IPC, a generated photo and a dedicated test credential. It checks asset loading, immediate thumbnail previews, detail upgrade/cancellation, drag continuity, save bytes, credential storage, cache cleaning, themes and update-card interaction. The production build does not include the test script, report command or workspace image-scope override.
+
+The Windows CI job uploads `Temp/Reports/tauri-report.json`. OS credential tests still use the system vault and remove the test credential on normal completion. File chooser interaction, real Unsplash requests, full-device frame pacing and macOS remain separate acceptance checks. Old OS temporary directories are not moved or deleted automatically.

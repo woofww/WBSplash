@@ -78,8 +78,7 @@ mod tests {
         assert!(!dark.contrast(false));
         assert!(defaults.dark(true));
         assert!(!defaults.dark(false));
-        let root = std::env::temp_dir().canonicalize().unwrap();
-        let directory = tempfile::tempdir_in(root).unwrap();
+        let directory = crate::core::test_dir();
         let file = directory.path().join("appearance.json");
         crate::core::atomic_write(&file, &serde_json::to_vec(&dark).unwrap()).unwrap();
         assert_eq!(crate::read_config::<Preferences>(file), dark);

@@ -136,7 +136,7 @@ const autoLoadInput = $<HTMLInputElement>('auto-load');
 autoLoadInput.checked = autoLoad;
 const scrollLoading = mountScrollLoading($('more').parentElement!, () => autoLoad, () => section === 'online' && hasMore && !loading && page < 100, () => load(true));
 autoLoadInput.onchange = () => { autoLoad = autoLoadInput.checked; try { localStorage.setItem('wbsplash.autoLoad', String(autoLoad)); } catch {} scrollLoading.resume(); };
-$('preferences').insertAdjacentHTML('beforeend', '<div class="browse-setting"><div><strong>省流量预览</strong><p class="hint" id="save-data-hint">使用较小的在线缩略图和预览图。保存及设置壁纸仍使用原图。</p></div><input id="save-data" type="checkbox" role="switch" aria-label="省流量预览" aria-describedby="save-data-hint"></div>');
+$('preferences').insertAdjacentHTML('beforeend', '<div class="browse-setting"><div><strong>省流量预览</strong><p class="hint" id="save-data-hint">先放大已加载的在线缩略图，高清由你手动加载。关闭后自动升级预览；保存及设置壁纸仍使用原图。</p></div><input id="save-data" type="checkbox" role="switch" aria-label="省流量预览" aria-describedby="save-data-hint"></div>');
 $<HTMLInputElement>('save-data').checked = saveData;
 $('save-data').onchange = () => { saveData = $<HTMLInputElement>('save-data').checked; try { localStorage.setItem('wbsplash.saveData', String(saveData)); } catch {} if (section === 'online') paint(); };
 $('save').insertAdjacentHTML('beforebegin', '<button id="wallpaper" class="quiet">设为桌面壁纸</button>');
@@ -293,8 +293,48 @@ $('grid').onclick = e => { const author = (e.target as HTMLElement).closest<HTML
     void openPhoto(Number(target.dataset.index), target);
 } };
 const modal = $<HTMLDialogElement>('preview'), large = $<HTMLImageElement>('large');
-function frame() { const ratio = large.naturalWidth / large.naturalHeight || 1.5; const w = Math.min(860, innerWidth - 72, (innerHeight - 190) * ratio); return { width: w, height: w / ratio, left: (innerWidth - w) / 2, top: 52 + (innerHeight - 190 - w / ratio) / 2 }; }
-function fit() { const f = frame(); Object.assign(large.style, { width: f.width + 'px', height: f.height + 'px', left: f.left + 'px', top: f.top + 'px' }); }
+$('save').insertAdjacentHTML('beforebegin', '<button id="load-detail" class="quiet">加载高清</button>');
+document.querySelector('.photo-bar')!.insertAdjacentHTML('beforeend','<p id="detail-status" class="detail-status" role="status" aria-live="polite"></p>');
+let detailLoading: HTMLImageElement | undefined;
+function cancelDetail() { detailLoading?.removeAttribute('src'); detailLoading = undefined; }
+async function loadDetail() {
+    const button = $<HTMLButtonElement>('load-detail');
+    if (!modal.open || closing || button.disabled || selected < 0) return;
+    const token = previewToken, p = photos()[selected], next = new Image();
+    detailLoading = next;
+    button.disabled = true; button.textContent = '加载高清…'; $('detail-status').textContent = '';
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+        const src = p.local ? await api.localPreview(p.id) : displayImage(p.preview, true, saveData);
+        if (token !== previewToken || !modal.open) return;
+        next.decoding = 'async'; next.src = src;
+        await Promise.race([next.decode(), new Promise<never>((_, reject) => { timer = setTimeout(() => reject(Error('timeout')),25000); })]);
+        if (timer) clearTimeout(timer);
+        // Replace pixels after motion settles; keep the thumbnail visible throughout loading.
+        while (token === previewToken && modal.open && (dragY !== undefined || transition?.playState === 'running')) {
+            if (transition?.playState === 'running') await transition.finished.catch(() => {});
+            else await new Promise(requestAnimationFrame);
+        }
+        if (token !== previewToken || !modal.open) return;
+        large.onload = large.onerror = null;
+        large.src = next.src;
+        const ratio = next.naturalWidth / next.naturalHeight;
+        fit(ratio); large.dataset.previewQuality = 'detail';
+        button.textContent = '高清已载入';
+    } catch {
+        if (token === previewToken && modal.open) {
+            button.disabled = false; button.textContent = '重试高清';
+            $('detail-status').textContent = '高清暂未载入，当前照片仍可浏览。';
+        }
+    } finally {
+        if (timer) clearTimeout(timer);
+        if (detailLoading === next) detailLoading = undefined;
+        if (token !== previewToken || large.dataset.previewQuality !== 'detail') next.removeAttribute('src');
+    }
+}
+$('load-detail').onclick = () => void loadDetail();
+function frame(ratio = large.naturalWidth / large.naturalHeight || 1.5) { const w = Math.min(860, innerWidth - 72, (innerHeight - 190) * ratio); return { width: w, height: w / ratio, left: (innerWidth - w) / 2, top: 52 + (innerHeight - 190 - w / ratio) / 2 }; }
+function fit(ratio?: number) { const f = frame(ratio); Object.assign(large.style, { width: f.width + 'px', height: f.height + 'px', left: f.left + 'px', top: f.top + 'px' }); }
 async function animate(reverse = false) {
     if (document.documentElement.dataset.motion === 'reduced' || matchMedia('(prefers-reduced-motion: reduce)').matches || !openingRect) return;
     const f = frame(), current = large.getBoundingClientRect();
@@ -315,7 +355,9 @@ async function openPhoto(index: number, button?: HTMLElement) {
     closeHoverPreview();
     if (closing || index < 0 || index >= photos().length)
         return;
+    finishDrag();
     const token = ++previewToken;
+    cancelDetail();
     const first = !modal.open;
     selected = index;
     origin = button || document.querySelector<HTMLElement>(`[data-index="${index}"]`);
@@ -327,6 +369,9 @@ async function openPhoto(index: number, button?: HTMLElement) {
     $('save-status').textContent = '';
     $('open-saved-folder').classList.add('hidden');
     $('retry-preview').classList.add('hidden');
+    $<HTMLButtonElement>('load-detail').disabled = true;
+    $('load-detail').textContent = '加载高清'; $('detail-status').textContent = '';
+    large.dataset.previewQuality = 'thumbnail';
     const p = photos()[index];
     $('photo-title').textContent = p.title;
     $('author').textContent = p.author;
@@ -341,15 +386,19 @@ async function openPhoto(index: number, button?: HTMLElement) {
     if (first)
         modal.showModal();
     try {
-        const src = p.local ? await api.localPreview(p.id) : displayImage(p.preview, true, saveData);
+        const thumb = origin?.querySelector<HTMLImageElement>('img');
+        const src = thumb?.dataset.imageState === 'loaded' ? thumb.currentSrc || thumb.src : p.local ? p.thumb : displayImage(p.thumb, false, saveData);
         if (token !== previewToken || !modal.open)
             return;
         large.onload = async () => {
             try { await large.decode(); } catch { if (token === previewToken) large.onerror?.(new Event('error')); return; }
             if (token !== previewToken || !modal.open) return;
             fit(); large.style.opacity = '1'; $('preview-status').textContent = '';
+            large.onload = large.onerror = null;
+            $<HTMLButtonElement>('load-detail').disabled = false;
             $('retry-preview').classList.add('hidden');
             if (first) void animate();
+            if (p.local || !saveData) void loadDetail();
         };
         large.onerror = () => { if (token === previewToken) {
             $('preview-status').textContent = '照片加载失败，请检查网络后重新打开。';
@@ -365,7 +414,7 @@ async function openPhoto(index: number, button?: HTMLElement) {
     }
 }
 async function closePhoto() { if (closing || !modal.open)
-    return; closing = true; previewToken++; if (!origin?.isConnected) origin = document.querySelector<HTMLElement>(`[data-index="${selected}"]`); if (large.style.opacity === '1')
+    return; closing = true; finishDrag(); previewToken++; cancelDetail(); if (!origin?.isConnected) origin = document.querySelector<HTMLElement>(`[data-index="${selected}"]`); if (large.style.opacity === '1')
     await animate(true); transition?.cancel(); modal.close(); large.removeAttribute('src'); selected = -1; closing = false;
     if (origin?.isConnected) { const rect = origin.getBoundingClientRect(); if (rect.top < toolbar.getBoundingClientRect().bottom || rect.bottom > innerHeight) origin.scrollIntoView({block:'center',behavior:'instant'}); origin.focus({ preventScroll: true }); }
 }
@@ -414,16 +463,45 @@ $('wallpaper').onclick = async () => {
     catch (e) { $('save-status').textContent = errorText(e); showNetworkFailure(errorText(e), () => { if (photos()[selected]?.id === id) button.click(); }); }
     finally { saving = false; button.disabled = false; }
 };
-let dragY: number | undefined;
+let dragY: number | undefined, dragPointer: number | undefined, dragFrame: number | undefined;
+let dragOffset = 0, dragBase = 'none';
+function paintDrag() {
+    large.style.transform = `translateY(${dragOffset * .65}px)${dragBase === 'none' ? '' : ' ' + dragBase}`;
+}
+function finishDrag() {
+    if (dragFrame !== undefined) cancelAnimationFrame(dragFrame);
+    dragFrame = undefined;
+    if (dragY !== undefined) paintDrag();
+    dragY = undefined;
+    const pointer = dragPointer;
+    dragPointer = undefined;
+    if (pointer !== undefined && large.hasPointerCapture(pointer)) large.releasePointerCapture(pointer);
+}
+function returnFromDrag() {
+    const from = getComputedStyle(large).transform;
+    transition?.cancel();
+    if ((dragOffset === 0 && dragBase === 'none') || document.documentElement.dataset.motion === 'reduced' || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        large.style.transform = ''; return;
+    }
+    const animation = large.animate([{transform:from},{transform:'none'}], {
+        duration:200, easing:getComputedStyle(document.documentElement).getPropertyValue('--ease-out').trim(), fill:'forwards'
+    });
+    transition = animation;
+    void animation.finished.then(() => {
+        if (transition !== animation) return;
+        animation.cancel(); transition = undefined; large.style.transform = '';
+    }).catch(() => {});
+}
 large.onpointerdown = e => { if (e.button !== 0 || closing)
-    return; transition?.cancel(); dragY = e.clientY; large.setPointerCapture(e.pointerId); };
-large.onpointermove = e => { if (dragY === undefined)
-    return; large.style.transform = `translateY(${(e.clientY - dragY) * .65}px)`; };
-large.onpointerup = e => { if (dragY === undefined)
-    return; const distance = e.clientY - dragY; dragY = undefined; large.style.transform = ''; if (Math.abs(distance) > 110)
-    void closePhoto(); };
-large.onpointercancel = () => { dragY = undefined; large.style.transform = ''; };
-window.onresize = () => { transition?.cancel(); if (modal.open)
+    return; if (dragY !== undefined) return; dragBase = getComputedStyle(large).transform; transition?.cancel(); transition = undefined; large.style.transform = dragBase; dragY = e.clientY; dragPointer = e.pointerId; dragOffset = 0; large.setPointerCapture(e.pointerId); };
+large.onpointermove = e => { if (dragY === undefined || dragPointer !== e.pointerId)
+    return; dragOffset = e.clientY - dragY; if (dragFrame === undefined) dragFrame = requestAnimationFrame(() => { dragFrame = undefined; paintDrag(); }); };
+large.onpointerup = e => { if (dragY === undefined || dragPointer !== e.pointerId)
+    return; const distance = e.clientY - dragY; dragOffset = distance; finishDrag(); if (Math.abs(distance) > 110)
+    void closePhoto(); else returnFromDrag(); };
+large.onpointercancel = e => { if (dragPointer !== e.pointerId) return; finishDrag(); returnFromDrag(); };
+large.onlostpointercapture = e => { if (dragPointer !== e.pointerId) return; finishDrag(); returnFromDrag(); };
+window.onresize = () => { finishDrag(); transition?.cancel(); large.style.transform = ''; if (modal.open)
     fit(); };
 const preferences = $<HTMLDialogElement>('preferences');
 preferences.addEventListener('close', () => scrollLoading.check());

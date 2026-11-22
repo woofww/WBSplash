@@ -10,6 +10,25 @@ use std::{
 use url::Url;
 
 pub type Result<T> = std::result::Result<T, String>;
+#[cfg(any(test, feature = "native-smoke"))]
+pub fn test_root() -> Result<PathBuf> {
+    let project = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .canonicalize()
+        .map_err(io_error)?;
+    let root = project.join("Temp");
+    ensure_dir(&root)?;
+    root.canonicalize().map_err(io_error)
+}
+#[cfg(test)]
+pub fn test_dir() -> tempfile::TempDir {
+    let root = test_root().unwrap().join("Rust");
+    ensure_dir(&root).unwrap();
+    tempfile::tempdir_in(root).unwrap()
+}
 pub const MAX_IMAGE: u64 = 100 * 1024 * 1024;
 pub fn io_error(_: impl std::fmt::Display) -> String {
     "无法读写文件，请检查目录权限或重新选择位置".into()
@@ -326,7 +345,7 @@ mod tests {
     use super::*;
     #[test]
     fn saved_folder_requires_an_existing_regular_file() {
-        let root = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+        let root = crate::core::test_dir();
         let file = root.path().join("照片.png");
         assert!(saved_folder(&file).is_err());
         fs::write(&file, b"saved fixture").unwrap();
@@ -358,7 +377,7 @@ mod tests {
     }
     #[test]
     fn atomic_failure_preserves_original_and_cleans_temporary() {
-        let root = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+        let root = crate::core::test_dir();
         let dir = root.path().join("existing");
         fs::create_dir(&dir).unwrap();
         fs::write(dir.join("original"), b"keep").unwrap();
@@ -368,7 +387,7 @@ mod tests {
     }
     #[test]
     fn saves_replace_bytes_and_reserve_unique_unicode_names() {
-        let root = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+        let root = crate::core::test_dir();
         let one = reserve(root.path(), "原图 test.jpg").unwrap();
         atomic_write(&one, b"first").unwrap();
         let two = reserve(root.path(), "原图 test.jpg").unwrap();
@@ -379,7 +398,7 @@ mod tests {
     }
     #[test]
     fn clearing_only_recognizes_managed_files() {
-        let root = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+        let root = crate::core::test_dir();
         let managed = root.path().join(format!("{}.json", "a".repeat(64)));
         fs::write(managed, b"cache").unwrap();
         for name in ["connection.bin", "photo.jpg", "library.json"] {
@@ -390,7 +409,7 @@ mod tests {
     }
     #[test]
     fn scan_is_recursive_and_bounded() {
-        let root = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+        let root = crate::core::test_dir();
         fs::create_dir(root.path().join("Child")).unwrap();
         fs::write(root.path().join("a.JPG"), b"image").unwrap();
         fs::write(root.path().join("Child/b.webp"), b"image").unwrap();
@@ -401,7 +420,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn cache_rejects_junction_and_protects_target() {
-        let root = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+        let root = crate::core::test_dir();
         let outside = root.path().join("Outside");
         fs::create_dir(&outside).unwrap();
         fs::write(outside.join(format!("{}.json", "a".repeat(64))), b"keep").unwrap();
@@ -422,7 +441,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn cache_rejects_symlink_and_protects_target() {
-        let root = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+        let root = crate::core::test_dir();
         let outside = root.path().join("Outside");
         fs::create_dir(&outside).unwrap();
         fs::write(outside.join(format!("{}.json", "a".repeat(64))), b"keep").unwrap();

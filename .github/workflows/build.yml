@@ -170,7 +170,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: Windows-integration-evidence
-          path: App/test-output/tauri-report.json
+          path: Temp/Reports/tauri-report.json
           if-no-files-found: ignore
           retention-days: 14
   publish:

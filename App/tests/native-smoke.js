@@ -1,6 +1,7 @@
 // Included only in builds with the native-smoke Cargo feature; uses an isolated profile and Pictures folder.
 (async () => {
     const checks = [];
+    const motionProfile = {};
     const wait = async (fn) => {
         for (let i = 0; i < 200; i++) { if (fn()) return; await new Promise(resolve => setTimeout(resolve, 50)); }
         throw Error('Timed out waiting for the renderer');
@@ -11,7 +12,7 @@
         assert(localStorage.getItem('wbsplash.seenRelease') === null, 'test WebView has an independent fresh release state');
         await wait(() => document.getElementById('whats-new')?.open);
         assert(document.getElementById('release-title').textContent.trim().length > 0 && document.querySelectorAll('#release-highlights li').length >= 3, 'new release postcard shows bundled highlights');
-        assert(document.getElementById('release-title').textContent==='让风景，适应你的光。' && document.querySelectorAll('.release-window svg').length===2 && document.querySelector('.release-glass-sample') && document.querySelectorAll('#release-highlights li').length===3 && document.querySelector('#release-highlights li').textContent.includes('跟随系统'), '0.4.0 postcard has its own light-dark landscape artwork and three current appearance highlights');
+        assert(document.getElementById('release-title').textContent==='点开，风景就在。' && document.querySelectorAll('.release-window svg').length===2 && document.querySelector('.release-thumbnail') && document.querySelector('.release-enlarged') && document.querySelectorAll('#release-highlights li').length===3 && document.querySelector('#release-highlights li').textContent.includes('缩略图'), '0.4.1 postcard has dedicated thumbnail-to-preview artwork and three current browsing highlights');
         const releaseCard=document.getElementById('whats-new');
         const modeBeforeCard=document.documentElement.dataset.motion;
         document.documentElement.dataset.motion='reduced';
@@ -123,11 +124,71 @@
             await new Promise(resolve=>setTimeout(resolve,1050));
             assert(!hover.matches(':popover-open'), 'pointer press cancels the pending hover preview');
         }
+        const frameGaps=[];let sampleFrames=true,previousFrame;
+        const localPreview=window.desktop.localPreview;let releaseLocalDetail;
+        window.desktop.localPreview=id=>new Promise((resolve,reject)=>{releaseLocalDetail=()=>localPreview(id).then(resolve,reject);});
+        const sample=timestamp=>{if(!sampleFrames)return;if(previousFrame!==undefined)frameGaps.push(timestamp-previousFrame);previousFrame=timestamp;requestAnimationFrame(sample);};
+        requestAnimationFrame(sample);
         document.querySelector('#grid .photo').click();
         await wait(() => document.getElementById('large').style.opacity === '1');
-        assert(document.getElementById('large').naturalWidth === 1200, 'real WebView preview decodes the original aspect ratio');
+        assert(document.getElementById('large').src===thumb.src && document.getElementById('large').naturalWidth===thumb.naturalWidth, 'clicking a loaded photo immediately reuses its decoded thumbnail before the detail response');
         const zoom = document.getElementById('large').getAnimations().find(animation => animation.effect?.getKeyframes().some(frame => 'transform' in frame));
         if (zoom) assert(zoom.effect.getKeyframes().every(frame => !('width' in frame) && !('left' in frame)), 'preview zoom uses transform instead of animating layout');
+        if(zoom)await zoom.finished.catch(()=>{});
+        sampleFrames=false;
+        const sortedGaps=[...frameGaps].sort((a,b)=>a-b);
+        motionProfile.preview={samples:frameGaps.length,medianMs:sortedGaps[Math.floor(sortedGaps.length/2)]||0,maxMs:Math.max(0,...frameGaps),over33Ms:frameGaps.filter(value=>value>33.4).length};
+        motionProfile.context={focused:document.hasFocus(),hidden:document.hidden,material:document.documentElement.dataset.material};
+        releaseLocalDetail();
+        await wait(()=>document.getElementById('large').dataset.previewQuality==='detail');
+        assert(document.getElementById('large').naturalWidth===1200,'local detail upgrades decoded pixels after the opening motion settles');
+        window.desktop.localPreview=localPreview;
+        const dragImage=document.getElementById('large'),capture=dragImage.setPointerCapture;
+        dragImage.setPointerCapture=()=>{};
+        try{
+            dragImage.dispatchEvent(new PointerEvent('pointerdown',{button:0,pointerId:99,clientY:200}));
+            dragImage.dispatchEvent(new PointerEvent('pointermove',{pointerId:99,clientY:260}));
+            await new Promise(requestAnimationFrame);
+            const beforeRelease=dragImage.getBoundingClientRect().top;
+            dragImage.dispatchEvent(new PointerEvent('pointerup',{pointerId:99,clientY:260}));
+            const returning=dragImage.getAnimations().find(animation=>animation.effect?.getKeyframes().some(frame=>'transform' in frame));
+            motionProfile.shortDrag={beforeReleaseTop:beforeRelease,afterReleaseTop:dragImage.getBoundingClientRect().top,animated:!!returning};
+            assert(Math.abs(motionProfile.shortDrag.beforeReleaseTop-motionProfile.shortDrag.afterReleaseTop)<1 && !!returning,'short drag release starts a return animation from the current position without snapping');
+            if(returning)await returning.finished.catch(()=>{});
+            assert(getComputedStyle(dragImage).transform==='none','short drag settles exactly to its fitted frame');
+            const baseTop=dragImage.getBoundingClientRect().top;
+            dragImage.dispatchEvent(new PointerEvent('pointerdown',{button:0,pointerId:99,clientY:200}));
+            for(const clientY of [210,220,230,250])dragImage.dispatchEvent(new PointerEvent('pointermove',{pointerId:99,clientY}));
+            assert(Math.abs(dragImage.getBoundingClientRect().top-baseTop)<1,'multiple pointer moves are coalesced until the next animation frame');
+            await new Promise(requestAnimationFrame);
+            assert(Math.abs(dragImage.getBoundingClientRect().top-baseTop-32.5)<1,'coalesced drag paints the latest pointer position');
+            dragImage.dispatchEvent(new PointerEvent('pointercancel',{pointerId:99}));
+            const cancelledDrag=dragImage.getAnimations().find(animation=>animation.effect?.getKeyframes().some(frame=>'transform' in frame));
+            if(cancelledDrag)await cancelledDrag.finished.catch(()=>{});
+            assert(getComputedStyle(dragImage).transform==='none','cancelled drag returns to the fitted frame');
+            dragImage.dispatchEvent(new PointerEvent('pointerdown',{button:0,pointerId:99,clientY:200}));
+            dragImage.dispatchEvent(new PointerEvent('pointermove',{pointerId:99,clientY:400}));
+            await new Promise(requestAnimationFrame);
+            const beforeClose=dragImage.getBoundingClientRect().top;
+            dragImage.dispatchEvent(new PointerEvent('pointerup',{pointerId:99,clientY:400}));
+            assert(document.getElementById('preview').open && Math.abs(dragImage.getBoundingClientRect().top-beforeClose)<1,'long drag begins closing directly from the dragged position without resetting first');
+            await wait(()=>!document.getElementById('preview').open);
+            document.querySelector('#grid .photo').click();
+            await wait(()=>dragImage.dataset.previewQuality==='detail');
+            await Promise.all(dragImage.getAnimations().map(animation=>animation.finished.catch(()=>{})));
+            let lateDetail;
+            window.desktop.localPreview=()=>new Promise(resolve=>{lateDetail=resolve;});
+            document.getElementById('close-preview').click();await wait(()=>!document.getElementById('preview').open);
+            document.querySelector('#grid .photo').click();
+            await wait(()=>dragImage.style.opacity==='1' && typeof lateDetail==='function');
+            document.getElementById('close-preview').click();await wait(()=>!document.getElementById('preview').open);
+            window.desktop.localPreview=localPreview;
+            document.querySelector('#grid .photo').click();await wait(()=>dragImage.dataset.previewQuality==='detail');
+            const currentSource=dragImage.src;
+            lateDetail('data:image/png;base64,AA==');
+            await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);
+            assert(dragImage.src===currentSource && dragImage.dataset.previewQuality==='detail' && document.getElementById('detail-status').textContent==='','a local detail response arriving after close and reopen cannot overwrite current pixels or feedback');
+        }finally{dragImage.setPointerCapture=capture;}
         assert(getComputedStyle(document.documentElement).scrollbarWidth === 'none', 'immersive scrolling hides the scrollbar without disabling scrolling');
         document.getElementById('save').click();
         await wait(() => document.getElementById('save-status').textContent.includes('已保存'));
@@ -187,8 +248,13 @@
         releaseCard.dispatchEvent(new MouseEvent('click',{bubbles:true,button:0,clientX:5,clientY:5}));
         assert(!releaseCard.open && document.getElementById('preferences').open,'release postcard backdrop closes only the top card and retains settings');
         document.getElementById('view-release').click();
-        document.getElementById('release-appearance').click();
-        assert(!releaseCard.open && document.getElementById('preferences').open && document.getElementById('preferences').scrollTop===0 && document.activeElement.name==='appearance-mode','adjust appearance closes the postcard, scrolls settings to the theme section and restores keyboard focus');
+        document.getElementById('release-preview').click();
+        await wait(()=>document.getElementById('preview').open);
+        assert(!releaseCard.open && !document.getElementById('preferences').open,'try instant preview closes the postcard and settings before opening an existing loaded photo');
+        document.getElementById('close-preview').click();
+        await wait(()=>!document.getElementById('preview').open);
+        document.getElementById('settings').click();
+        await wait(()=>document.getElementById('preferences').open);
         document.getElementById('check-update').click();
         await wait(() => document.getElementById('update-dialog').open);
         assert(!document.getElementById('update-notes').querySelector('script') && document.getElementById('update-notes').textContent.includes('<script>'), 'update notes render as text, never executable markup');
@@ -337,13 +403,54 @@
         assert(failedImage.dataset.imageState==='failed', 'failed thumbnail stays in its card');
         failedImage.closest('.photo').click();
         assert(['loading','pending'].includes(failedImage.dataset.imageState) && !document.getElementById('preview').open && !document.getElementById('network-dialog').open, 'thumbnail click retries in place without opening preview or a global popup');
+        let detailReads=0, detailSource=topicPhotos[1].preview;
+        Object.defineProperty(topicPhotos[1],'preview',{get(){detailReads++;return detailSource;},set(value){detailSource=value;},configurable:true});
+        await wait(()=>document.querySelectorAll('#grid img')[1].dataset.imageState==='loaded');
         document.querySelectorAll('#grid .photo')[1].click();
-        await wait(() => !document.getElementById('retry-preview').classList.contains('hidden'));
-        assert(document.getElementById('preview').open && !document.getElementById('network-dialog').open, 'failed online preview offers an inline retry without a network popup');
+        await wait(()=>document.getElementById('large').style.opacity==='1');
+        assert(detailReads===0 && document.getElementById('large').dataset.previewQuality==='thumbnail' && !document.getElementById('load-detail').disabled,'data-saving photo opens without reading or requesting its detail URL');
+        const thumbnailSource=document.getElementById('large').src;
+        document.getElementById('load-detail').click();
+        await wait(()=>document.getElementById('load-detail').textContent==='重试高清');
+        assert(detailReads===1 && document.getElementById('large').src===thumbnailSource && !document.getElementById('network-dialog').open,'failed manual detail keeps visible thumbnail pixels and offers inline retry');
         topicPhotos[1].preview=fixture.thumb;
-        document.getElementById('retry-preview').click();
-        await wait(() => document.getElementById('large').style.opacity==='1');
-        assert(document.getElementById('retry-preview').classList.contains('hidden'), 'preview retry recovers decoded pixels in the same dialog');
+        document.getElementById('load-detail').click();
+        await wait(() => document.getElementById('large').dataset.previewQuality==='detail');
+        assert(document.getElementById('load-detail').textContent==='高清已载入', 'manual detail retry upgrades pixels inside the same preview');
+        {
+            const image=document.getElementById('large'),RealImage=window.Image,capture=image.setPointerCapture;
+            let detailDecoded=false;
+            window.Image=function(...args){const result=new RealImage(...args),decode=result.decode.bind(result);result.decode=async()=>{await decode();detailDecoded=true;};return result;};
+            image.setPointerCapture=()=>{};
+            try{
+                document.getElementById('retry-preview').click();await wait(()=>image.style.opacity==='1');
+                image.dispatchEvent(new PointerEvent('pointerdown',{button:0,pointerId:97,clientY:200}));
+                image.dispatchEvent(new PointerEvent('pointermove',{pointerId:97,clientY:250}));
+                document.getElementById('load-detail').click();await wait(()=>detailDecoded);
+                assert(image.dataset.previewQuality==='thumbnail','decoded detail waits while the user is dragging instead of replacing pixels mid-gesture');
+                document.getElementById('close-preview').click();await wait(()=>!document.getElementById('preview').open);
+                window.Image=RealImage;
+                document.querySelectorAll('#grid .photo')[1].click();await wait(()=>image.style.opacity==='1');
+                await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);
+                assert(image.dataset.previewQuality==='thumbnail' && document.getElementById('load-detail').textContent==='加载高清','closing while decoded detail waits for motion prevents a late write into the next preview');
+            }finally{window.Image=RealImage;image.setPointerCapture=capture;}
+        }
+        {
+            const image=document.getElementById('large'),capture=image.setPointerCapture;
+            image.setPointerCapture=()=>{};
+            try{
+                topicPhotos[2].local=false;
+                image.dispatchEvent(new PointerEvent('pointerdown',{button:0,pointerId:98,clientY:200}));
+                image.dispatchEvent(new PointerEvent('pointermove',{pointerId:98,clientY:450}));
+                document.getElementById('next').click();
+                image.dispatchEvent(new PointerEvent('pointerup',{pointerId:98,clientY:450}));
+                await wait(()=>image.style.opacity==='1' && document.getElementById('position').textContent.startsWith('3 /'));
+                await new Promise(requestAnimationFrame);
+                assert(document.getElementById('preview').open && getComputedStyle(image).transform==='none','switching photos cancels a pending drag frame and ignores the old pointer release');
+                document.getElementById('prev').click();
+                await wait(()=>image.style.opacity==='1' && document.getElementById('position').textContent.startsWith('2 /'));
+            }finally{image.setPointerCapture=capture;}
+        }
         let rejectOldSave;
         window.desktop.save=()=>new Promise((_resolve,reject)=>{rejectOldSave=reject;});
         document.getElementById('save').click();
@@ -474,7 +581,7 @@
             const result = await window.__TAURI_INTERNALS__.invoke('desktop', {operation:'smoke-verify-update', args:[]});
             assert(result.signatureVerified && result.rejectsBadSignature && result.bytes > 0 && !result.installed, 'published package downloads without credentials, verifies its signature and rejects tampering without installing');
         }
-        await window.__TAURI_INTERNALS__.invoke('desktop', { operation: 'smoke-report', args: [{ passed: true, checks }] });
+        await window.__TAURI_INTERNALS__.invoke('desktop', { operation: 'smoke-report', args: [{ passed: true, checks, motionProfile }] });
     } catch (error) {
         await window.__TAURI_INTERNALS__.invoke('desktop', { operation: 'smoke-report', args: [{ passed: false, checks, error: String(error), postcard: {exists:!!document.getElementById('whats-new'),open:document.getElementById('whats-new')?.open,seen:localStorage.getItem('wbsplash.seenRelease'),version:document.getElementById('app-version')?.textContent} }] });
     }

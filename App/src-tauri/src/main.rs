@@ -67,6 +67,20 @@ fn credential() -> Result<keyring::Entry> {
 fn smoke_active() -> bool {
     std::env::var("WBSPLASH_NATIVE_SMOKE").is_ok_and(|v| v == "1")
 }
+#[cfg(feature = "native-smoke")]
+fn smoke_root() -> Result<PathBuf> {
+    let root = PathBuf::from(std::env::var("WBSPLASH_SMOKE_ROOT").map_err(io_error)?)
+        .canonicalize()
+        .map_err(io_error)?;
+    let base = test_root()?.join("Native-smoke");
+    ensure_dir(&base)?;
+    let base = base.canonicalize().map_err(io_error)?;
+    if !root.starts_with(&base) || root == base {
+        return Err("测试目录必须位于工程Temp/Native-smoke下".into());
+    }
+    check_ancestors(&root)?;
+    Ok(root)
+}
 fn arg(args: &[Value], index: usize) -> Result<&str> {
     args.get(index)
         .and_then(Value::as_str)
@@ -598,7 +612,7 @@ async fn desktop(
             let preserved = local.is_some_and(|local| {
                 fs::read(local.file).ok() == fs::read(&saved).ok() && saved.exists()
             });
-            let report = json!({"passed":passed && preserved,"renderer":args.first(),"nativeSavedBytesMatch":preserved,"limitations":["Native file choosers require manual testing", "Unsplash live API not exercised", "macOS not exercised"]});
+            let report = json!({"passed":passed && preserved,"renderer":args.first(),"nativeSavedBytesMatch":preserved,"testPaths":{"root":smoke_root()?,"config":state.config,"images":state.images,"metadata":state.metadata,"pictures":state.pictures},"limitations":["Native file choosers require manual testing", "Unsplash live API not exercised", "macOS not exercised"]});
             atomic_write(
                 &output,
                 &serde_json::to_vec_pretty(&report).map_err(io_error)?,
@@ -736,9 +750,7 @@ fn main() {
             let mut pictures = app.path().picture_dir().ok();
             #[cfg(feature = "native-smoke")]
             if smoke_active() {
-                let root = std::env::temp_dir()
-                    .join("opencode")
-                    .join(format!("wbsplash-native-smoke-{}", std::process::id()));
+                let root = smoke_root().map_err(std::io::Error::other)?;
                 config = root.join("Config");
                 pictures = Some(root.join("Pictures"));
                 ensure_dir(&config).map_err(std::io::Error::other)?;
@@ -760,11 +772,16 @@ fn main() {
             let mut metadata = cache.join("Metadata");
             #[cfg(feature = "native-smoke")]
             if smoke_active() {
-                images = images.join(format!("Smoke-{}", std::process::id()));
-                metadata = metadata.join(format!("Smoke-{}", std::process::id()));
+                let root = smoke_root().map_err(std::io::Error::other)?;
+                images = root.join("Images");
+                metadata = root.join("Metadata");
             }
             ensure_dir(&images).map_err(std::io::Error::other)?;
             ensure_dir(&metadata).map_err(std::io::Error::other)?;
+            #[cfg(feature = "native-smoke")]
+            if smoke_active() {
+                app.asset_protocol_scope().allow_directory(&images, true)?;
+            }
             #[allow(unused_mut)]
             let mut key = std::env::var("UNSPLASH_ACCESS_KEY")
                 .ok()
@@ -803,13 +820,7 @@ fn main() {
             });
             #[cfg(all(windows, feature = "native-smoke"))]
             if smoke_active() {
-                let profile = std::env::temp_dir().join("opencode").join(format!(
-                    "wbsplash-webview-{}-{}",
-                    std::process::id(),
-                    std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)?
-                        .as_nanos()
-                ));
+                let profile = smoke_root().map_err(std::io::Error::other)?.join("WebView");
                 ensure_dir(&profile).map_err(std::io::Error::other)?;
                 let window_config = app.config().app.windows.first().ok_or("缺少测试窗口配置")?;
                 tauri::WebviewWindowBuilder::from_config(app, window_config)?

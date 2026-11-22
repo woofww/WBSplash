@@ -2,6 +2,7 @@ App/node_modules/
 App/dist/
 App/release/
 App/test-output/
+Temp/
 App/src-tauri/target/
 App/src-tauri/gen/
 .env

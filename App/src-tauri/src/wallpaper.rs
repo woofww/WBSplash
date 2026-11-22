@@ -77,7 +77,7 @@ mod tests {
     use super::*;
     #[test]
     fn wallpaper_is_durable_bmp_and_bad_input_preserves_it() {
-        let root = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+        let root = crate::core::test_dir();
         let source = root.path().join("照片.png");
         image::RgbImage::new(32, 24).save(&source).unwrap();
         let target = prepare(&source, root.path()).unwrap();
