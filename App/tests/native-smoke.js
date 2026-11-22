@@ -144,16 +144,24 @@
         assert(document.getElementById('large').naturalWidth===1200,'local detail upgrades decoded pixels after the opening motion settles');
         window.desktop.localPreview=localPreview;
         const dragImage=document.getElementById('large'),capture=dragImage.setPointerCapture;
+        const originalMatchMedia=window.matchMedia,originalMotion=document.documentElement.dataset.motion;
+        motionProfile.environment={nativeReduced:originalMotion==='reduced',mediaReduced:originalMatchMedia.call(window,'(prefers-reduced-motion: reduce)').matches};
+        let forceReduced=false;
+        // Exercise both preferences without changing Windows accessibility settings.
+        window.matchMedia=query=>query.replace(/\s/g,'')==='(prefers-reduced-motion:reduce)'?{matches:forceReduced}:originalMatchMedia.call(window,query);
+        document.documentElement.dataset.motion='normal';
         dragImage.setPointerCapture=()=>{};
         try{
             dragImage.dispatchEvent(new PointerEvent('pointerdown',{button:0,pointerId:99,clientY:200}));
             dragImage.dispatchEvent(new PointerEvent('pointermove',{pointerId:99,clientY:260}));
             await new Promise(requestAnimationFrame);
             const beforeRelease=dragImage.getBoundingClientRect().top;
+            const releaseMatrix=new DOMMatrixReadOnly(getComputedStyle(dragImage).transform);
             dragImage.dispatchEvent(new PointerEvent('pointerup',{pointerId:99,clientY:260}));
             const returning=dragImage.getAnimations().find(animation=>animation.effect?.getKeyframes().some(frame=>'transform' in frame));
             motionProfile.shortDrag={beforeReleaseTop:beforeRelease,afterReleaseTop:dragImage.getBoundingClientRect().top,animated:!!returning};
-            assert(Math.abs(motionProfile.shortDrag.beforeReleaseTop-motionProfile.shortDrag.afterReleaseTop)<1 && !!returning,'short drag release starts a return animation from the current position without snapping');
+            const startMatrix=new DOMMatrixReadOnly(returning?.effect.getKeyframes()[0].transform||'none');
+            assert(!!returning && ['m11','m22','m41','m42'].every(key=>Math.abs(startMatrix[key]-releaseMatrix[key])<.01),'normal-motion short drag starts its first keyframe exactly at the dragged transform');
             if(returning)await returning.finished.catch(()=>{});
             assert(getComputedStyle(dragImage).transform==='none','short drag settles exactly to its fitted frame');
             const baseTop=dragImage.getBoundingClientRect().top;
@@ -170,12 +178,23 @@
             dragImage.dispatchEvent(new PointerEvent('pointermove',{pointerId:99,clientY:400}));
             await new Promise(requestAnimationFrame);
             const beforeClose=dragImage.getBoundingClientRect().top;
+            const closeMatrix=new DOMMatrixReadOnly(getComputedStyle(dragImage).transform);
             dragImage.dispatchEvent(new PointerEvent('pointerup',{pointerId:99,clientY:400}));
-            assert(document.getElementById('preview').open && Math.abs(dragImage.getBoundingClientRect().top-beforeClose)<1,'long drag begins closing directly from the dragged position without resetting first');
+            const closingAnimation=dragImage.getAnimations().find(animation=>animation.effect?.getKeyframes().some(frame=>'transform' in frame));
+            const closeStart=new DOMMatrixReadOnly(closingAnimation?.effect.getKeyframes()[0].transform||'none');
+            motionProfile.longDrag={beforeReleaseTop:beforeClose,afterReleaseTop:dragImage.getBoundingClientRect().top};
+            assert(document.getElementById('preview').open && !!closingAnimation && ['m11','m22','m41','m42'].every(key=>Math.abs(closeStart[key]-closeMatrix[key])<.01),'normal-motion long drag closes from the actual dragged transform without resetting first');
             await wait(()=>!document.getElementById('preview').open);
             document.querySelector('#grid .photo').click();
             await wait(()=>dragImage.dataset.previewQuality==='detail');
             await Promise.all(dragImage.getAnimations().map(animation=>animation.finished.catch(()=>{})));
+            forceReduced=true;document.documentElement.dataset.motion='reduced';
+            dragImage.dispatchEvent(new PointerEvent('pointerdown',{button:0,pointerId:99,clientY:200}));
+            dragImage.dispatchEvent(new PointerEvent('pointermove',{pointerId:99,clientY:250}));
+            await new Promise(requestAnimationFrame);
+            dragImage.dispatchEvent(new PointerEvent('pointerup',{pointerId:99,clientY:250}));
+            assert(getComputedStyle(dragImage).transform==='none' && !dragImage.getAnimations().some(animation=>animation.effect?.getKeyframes().some(frame=>'transform' in frame)),'reduced-motion drag returns immediately without adding a transform animation');
+            forceReduced=false;document.documentElement.dataset.motion='normal';
             let lateDetail;
             window.desktop.localPreview=()=>new Promise(resolve=>{lateDetail=resolve;});
             document.getElementById('close-preview').click();await wait(()=>!document.getElementById('preview').open);
@@ -188,7 +207,7 @@
             lateDetail('data:image/png;base64,AA==');
             await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);
             assert(dragImage.src===currentSource && dragImage.dataset.previewQuality==='detail' && document.getElementById('detail-status').textContent==='','a local detail response arriving after close and reopen cannot overwrite current pixels or feedback');
-        }finally{dragImage.setPointerCapture=capture;}
+        }finally{dragImage.setPointerCapture=capture;window.matchMedia=originalMatchMedia;document.documentElement.dataset.motion=originalMotion;}
         assert(getComputedStyle(document.documentElement).scrollbarWidth === 'none', 'immersive scrolling hides the scrollbar without disabling scrolling');
         document.getElementById('save').click();
         await wait(() => document.getElementById('save-status').textContent.includes('已保存'));
@@ -583,6 +602,6 @@
         }
         await window.__TAURI_INTERNALS__.invoke('desktop', { operation: 'smoke-report', args: [{ passed: true, checks, motionProfile }] });
     } catch (error) {
-        await window.__TAURI_INTERNALS__.invoke('desktop', { operation: 'smoke-report', args: [{ passed: false, checks, error: String(error), postcard: {exists:!!document.getElementById('whats-new'),open:document.getElementById('whats-new')?.open,seen:localStorage.getItem('wbsplash.seenRelease'),version:document.getElementById('app-version')?.textContent} }] });
+        await window.__TAURI_INTERNALS__.invoke('desktop', { operation: 'smoke-report', args: [{ passed: false, checks, motionProfile, error: String(error), postcard: {exists:!!document.getElementById('whats-new'),open:document.getElementById('whats-new')?.open,seen:localStorage.getItem('wbsplash.seenRelease'),version:document.getElementById('app-version')?.textContent} }] });
     }
 })();
