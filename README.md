@@ -36,7 +36,7 @@ WBSplash 是一款桌面照片与壁纸应用。默认 **960 × 680** 的小窗�
 
 ## 下载与安装
 
-前往 **[Releases](https://github.com/woofww/WBSplash-Updates/releases/latest)** 下载已发布版本。[0.4.0](https://github.com/woofww/WBSplash-Updates/releases/tag/v0.4.0) 的 Windows、macOS 构建及发布均已通过；安装包与更新清单已验证可公开下载。
+前往 **[Releases](https://github.com/woofww/WBSplash-Updates/releases/latest)** 下载已发布版本。[0.4.1](https://github.com/woofww/WBSplash-Updates/releases/tag/v0.4.1) 的 Windows、macOS 构建及发布均已通过；安装包与更新清单已验证可公开下载。
 
 | 系统 | 安装包 | 安装方式 |
 | --- | --- | --- |
@@ -81,7 +81,7 @@ Windows 依赖 WebView2 Runtime，缺失时由安装程序引导安装。当前�
 
 ### 浏览轻一点
 
-0.4.1 优化即时预览与拖动体验（发布准备中）：点击先展开已加载的缩略图；默认省流模式不自动请求高清，可按需点击“加载高清”。高清失败保留当前照片，拖动松手不再瞬间回跳。详见[即时预览与动效](Doc/0.4.1即时预览与动效.md)。
+0.4.1 优化即时预览与拖动体验：点击先展开已加载的缩略图；默认省流模式不自动请求高清，可按需点击“加载高清”。高清失败保留当前照片，拖动松手不再瞬间回跳。详见[即时预览与动效](Doc/0.4.1即时预览与动效.md)。
 
 - **按需加载**：图片进入视口附近才请求，最多同时加载 3 张；滚动自动翻页可以关闭。
 - **省流量预览**：浏览不请求原图，缩略图和详情分别使用适合显示的尺寸。
