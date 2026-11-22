@@ -184,7 +184,7 @@ fn managed_name(name: &str, images: bool) -> bool {
         .bytes()
         .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
         && if images {
-            ["-thumb.jpg", "-preview.jpg"].contains(&suffix)
+            ["-thumb.jpg", "-preview.jpg", "-preview-3840.jpg"].contains(&suffix)
         } else {
             suffix == ".json"
         }

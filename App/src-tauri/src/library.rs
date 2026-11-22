@@ -41,7 +41,7 @@ pub fn image_cache(file: &Path, directory: &Path, preview: bool) -> Result<(Path
     let destination = directory.join(format!(
         "{}-{}.jpg",
         hash(&signature),
-        if preview { "preview" } else { "thumb" }
+        if preview { "preview-3840" } else { "thumb" }
     ));
     let mut reader = ImageReader::open(file)
         .map_err(io_error)?
@@ -59,7 +59,7 @@ pub fn image_cache(file: &Path, directory: &Path, preview: bool) -> Result<(Path
     }
     let image = reader.decode().map_err(|_| "图片无法解码或尺寸过大")?;
     let (width, height) = (image.width(), image.height());
-    let bound = if preview { 1800 } else { 600 };
+    let bound = if preview { 3840 } else { 600 };
     let resized = if width > bound || height > bound {
         image.thumbnail(bound, bound).to_rgb8()
     } else {
@@ -123,6 +123,25 @@ pub fn read_local(files: &[PathBuf], directory: &Path) -> (Vec<Photo>, HashMap<S
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn local_preview_supports_large_screens_without_reusing_the_old_size() {
+        let root = crate::core::test_dir();
+        let file = root.path().join("large.jpg");
+        image::RgbImage::new(4200, 2100).save(&file).unwrap();
+        let original = fs::read(&file).unwrap();
+        let (preview, width, height) =
+            image_cache(&file, &root.path().join("Images"), true).unwrap();
+        assert_eq!((width, height), (4200, 2100));
+        assert!(preview
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .ends_with("-preview-3840.jpg"));
+        let decoded = image::open(&preview).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (3840, 1920));
+        assert_eq!(fs::read(file).unwrap(), original);
+    }
     #[test]
     fn real_decode_cache_and_clear_preserve_source() {
         let root = crate::core::test_dir();

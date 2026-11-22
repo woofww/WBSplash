@@ -1,15 +1,23 @@
-// One request per approach to the bottom; a failure pauses until a deliberate action.
-export function mountScrollLoading(target: HTMLElement, enabled: () => boolean, ready: () => boolean, load: () => Promise<void>) {
-    let near = false, busy = false, paused = false;
+// Fill the visible window in serial pages; a failure pauses until a deliberate action.
+export function mountScrollLoading(target: HTMLElement, enabled: () => boolean, ready: () => boolean, load: () => Promise<boolean | void>) {
+    let busy = false, paused = false, disposed = false;
+    const near = () => { const rect = target.getBoundingClientRect(); return target.getClientRects().length > 0 && rect.top <= window.innerHeight + 180 && rect.bottom >= 0; };
     const check = async () => {
-        if (!near || busy || paused || !enabled() || !ready() || document.querySelector('dialog[open]')) return;
+        if (busy || disposed) return;
         busy = true;
-        try { await load(); } catch { paused = true; } finally { busy = false; }
+        try {
+            while (!disposed && !paused && enabled() && ready() && !document.querySelector('dialog[open]') && near()) {
+                const before = target.getBoundingClientRect().top;
+                const progressed = await load();
+                if (progressed === false || (progressed !== true && target.getBoundingClientRect().top <= before + 1)) break;
+            }
+        } catch { paused = true; } finally { busy = false; }
     };
     const observer = new IntersectionObserver(entries => {
-        near = entries.some(entry => entry.isIntersecting);
-        if (near) void check();
+        if (entries.some(entry => entry.isIntersecting)) void check();
     }, { rootMargin: '0px 0px 180px 0px' });
     observer.observe(target);
-    return { check() { void check(); }, resume() { paused = false; void check(); }, pause() { paused = true; }, dispose() { observer.disconnect(); } };
+    const resize = () => { void check(); };
+    window.addEventListener('resize', resize);
+    return { check() { void check(); }, resume() { paused = false; void check(); }, pause() { paused = true; }, dispose() { if (disposed) return; disposed = true; observer.disconnect(); window.removeEventListener('resize', resize); } };
 }

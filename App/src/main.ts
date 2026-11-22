@@ -14,7 +14,7 @@ import { mountLightDismiss } from './light-dismiss';
 import { networkNotice } from './network-notice';
 import { mountScrollLoading } from './scroll-loading';
 import { displayImage } from './display-image';
-import { imageTransform } from './motion';
+import { imageMorph, previewFrame } from './motion';
 import { mountUpdater } from './updater';
 import { mountAppearance, type AppearancePreferences, type SystemTheme } from './appearance';
 import appIcon from '../assets/icon.svg?url';
@@ -128,15 +128,15 @@ for (const action of ['minimize', 'maximize', 'close'] as const) $('window-' + a
 toolbar.onmousedown = event => { if (event.button === 0 && event.detail === 1 && ['windows', 'macos'].includes(document.documentElement.dataset.platform || '') && !(event.target as HTMLElement).closest('button,input,nav')) void api.windowControl('drag').catch(console.error); };
 toolbar.ondblclick = event => { if (document.documentElement.dataset.platform === 'windows' && !(event.target as HTMLElement).closest('button,input,nav')) void api.windowControl('maximize').catch(console.error); };
 let autoLoad = true;
-let saveData = true;
-try { saveData = localStorage.getItem('wbsplash.saveData') !== 'false'; } catch {}
+let saveData = false;
+try { saveData = localStorage.getItem('wbsplash.saveData') === 'true'; } catch {}
 try { autoLoad = localStorage.getItem('wbsplash.autoLoad') !== 'false'; } catch { /* Storage may be unavailable. */ }
 $('preferences').insertAdjacentHTML('beforeend', '<div class="browse-setting"><div><strong>滚动自动加载</strong><p class="hint" id="auto-load-hint">接近底部时加载下一页。关闭后点击“继续浏览”，缩略图仍按需加载。</p></div><input id="auto-load" type="checkbox" role="switch" aria-label="滚动自动加载" aria-describedby="auto-load-hint"></div>');
 const autoLoadInput = $<HTMLInputElement>('auto-load');
 autoLoadInput.checked = autoLoad;
 const scrollLoading = mountScrollLoading($('more').parentElement!, () => autoLoad, () => section === 'online' && hasMore && !loading && page < 100, () => load(true));
 autoLoadInput.onchange = () => { autoLoad = autoLoadInput.checked; try { localStorage.setItem('wbsplash.autoLoad', String(autoLoad)); } catch {} scrollLoading.resume(); };
-$('preferences').insertAdjacentHTML('beforeend', '<div class="browse-setting"><div><strong>省流量预览</strong><p class="hint" id="save-data-hint">先放大已加载的在线缩略图，高清由你手动加载。关闭后自动升级预览；保存及设置壁纸仍使用原图。</p></div><input id="save-data" type="checkbox" role="switch" aria-label="省流量预览" aria-describedby="save-data-hint"></div>');
+$('preferences').insertAdjacentHTML('beforeend', '<div class="browse-setting"><div><strong>严格省流模式</strong><p class="hint" id="save-data-hint">默认点开即见，随后自动变清晰，不加载原图。开启后，在线照片仅使用缩略图，由你手动加载清晰预览；保存及设置壁纸仍使用原图。</p></div><input id="save-data" type="checkbox" role="switch" aria-label="严格省流模式" aria-describedby="save-data-hint"></div>');
 $<HTMLInputElement>('save-data').checked = saveData;
 $('save-data').onchange = () => { saveData = $<HTMLInputElement>('save-data').checked; try { localStorage.setItem('wbsplash.saveData', String(saveData)); } catch {} if (section === 'online') paint(); };
 $('save').insertAdjacentHTML('beforebegin', '<button id="wallpaper" class="quiet">设为桌面壁纸</button>');
@@ -183,9 +183,11 @@ function paint(_append = false) {
     $('empty').classList.toggle('hidden', list.length > 0 || loading);
     $('empty').innerHTML = section === 'local' ? '<h2>你的照片，也值得好好看。</h2><p>打开一个图片文件夹，包含子目录；也可单独添加文件。</p>' : '<h2>下一片风景，等你发现。</h2><p>配置连接后开始浏览，也可以先添加本地照片。</p>';
     if (imageLoader) imageLoader.observe(); else imageLoader = mountLazyImages($('grid'));
+    queueMicrotask(() => scrollLoading.check());
 }
 async function load(append = false, refresh = false) {
     if (append && (loading || !hasMore || section !== 'online')) return;
+    let progressed = false;
     const token = ++requestId;
     loading = true;
     if (!append) scrollLoading.resume();
@@ -196,7 +198,9 @@ async function load(append = false, refresh = false) {
         if (token !== requestId || section !== 'online')
             return;
         page = append ? page + 1 : 1;
+        const previousCount = onlinePhotos.length;
         onlinePhotos = append ? [...onlinePhotos, ...result.photos.filter(p => !onlinePhotos.some(old => old.id === p.id))] : result.photos;
+        progressed = append ? onlinePhotos.length > previousCount : onlinePhotos.length > 0;
         hasMore = result.hasMore && page < 100;
         status(result.cached ? '已显示最近浏览的图库' : '摄影作品来自 Unsplash');
     }
@@ -213,6 +217,7 @@ async function load(append = false, refresh = false) {
             paint(append);
         }
     }
+    return progressed;
 }
 function switchSection(next: 'online' | 'local', group: Group | null = null) {
     rememberView(); requestId++; loading = false; section = next; activeGroup = group;
@@ -296,16 +301,24 @@ const modal = $<HTMLDialogElement>('preview'), large = $<HTMLImageElement>('larg
 $('save').insertAdjacentHTML('beforebegin', '<button id="load-detail" class="quiet">加载高清</button>');
 document.querySelector('.photo-bar')!.insertAdjacentHTML('beforeend','<p id="detail-status" class="detail-status" role="status" aria-live="polite"></p>');
 let detailLoading: HTMLImageElement | undefined;
-function cancelDetail() { detailLoading?.removeAttribute('src'); detailLoading = undefined; }
-async function loadDetail() {
+let detailWidth = 0, detailResizeTimer: ReturnType<typeof setTimeout> | undefined;
+function cancelDetail() { clearTimeout(detailResizeTimer); detailWidth = 0; detailLoading?.removeAttribute('src'); detailLoading = undefined; }
+async function loadDetail(upgrade = false) {
     const button = $<HTMLButtonElement>('load-detail');
-    if (!modal.open || closing || button.disabled || selected < 0) return;
-    const token = previewToken, p = photos()[selected], next = new Image();
-    detailLoading = next;
-    button.disabled = true; button.textContent = '加载高清…'; $('detail-status').textContent = '';
+    if (!modal.open || closing || detailLoading || (button.disabled && !upgrade) || selected < 0) return;
+    const p = photos()[selected];
+    if (upgrade && (p.local || saveData || Number(large.style.opacity) <= 0)) return;
+    const width = frame(p.width / p.height || 1.5).width * Math.min(devicePixelRatio || 1, 2);
+    if (upgrade && width <= detailWidth) return;
+    const token = previewToken, next = new Image();
+    let completed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-        const src = p.local ? await api.localPreview(p.id) : displayImage(p.preview, true, saveData);
+        const remote = p.local ? undefined : displayImage(p.preview, true, saveData, width);
+        if (upgrade && remote === large.src) return;
+        detailLoading = next;
+        button.disabled = true; button.textContent = '正在变清晰…'; $('detail-status').textContent = '正在优化清晰度…';
+        const src = remote ?? await api.localPreview(p.id);
         if (token !== previewToken || !modal.open) return;
         next.decoding = 'async'; next.src = src;
         await Promise.race([next.decode(), new Promise<never>((_, reject) => { timer = setTimeout(() => reject(Error('timeout')),25000); })]);
@@ -319,37 +332,45 @@ async function loadDetail() {
         large.onload = large.onerror = null;
         large.src = next.src;
         const ratio = next.naturalWidth / next.naturalHeight;
-        fit(ratio); large.dataset.previewQuality = 'detail';
-        button.textContent = '高清已载入';
+        large.dataset.previewQuality = 'detail';
+        button.textContent = '高清已载入'; button.classList.add('hidden'); $('detail-status').textContent = '';
+        fit(ratio);
+        detailWidth = width; completed = true;
     } catch {
         if (token === previewToken && modal.open) {
-            button.disabled = false; button.textContent = '重试高清';
-            $('detail-status').textContent = '高清暂未载入，当前照片仍可浏览。';
+            button.disabled = false; button.textContent = '重试高清'; button.classList.remove('hidden');
+            $('detail-status').textContent = '清晰预览暂未载入，当前照片仍可浏览。';
         }
     } finally {
         if (timer) clearTimeout(timer);
         if (detailLoading === next) detailLoading = undefined;
         if (token !== previewToken || large.dataset.previewQuality !== 'detail') next.removeAttribute('src');
+        if (completed && token === previewToken) void loadDetail(true);
     }
 }
 $('load-detail').onclick = () => void loadDetail();
-function frame(ratio = large.naturalWidth / large.naturalHeight || 1.5) { const w = Math.min(860, innerWidth - 72, (innerHeight - 190) * ratio); return { width: w, height: w / ratio, left: (innerWidth - w) / 2, top: 52 + (innerHeight - 190 - w / ratio) / 2 }; }
+function frame(ratio = large.naturalWidth / large.naturalHeight || 1.5) { return previewFrame(innerWidth, document.querySelector('.photo-bar')!.getBoundingClientRect().top, ratio); }
 function fit(ratio?: number) { const f = frame(ratio); Object.assign(large.style, { width: f.width + 'px', height: f.height + 'px', left: f.left + 'px', top: f.top + 'px' }); }
+function previewPose() {
+    const style = getComputedStyle(large);
+    return {transform:style.transform,clipPath:style.clipPath === 'none' ? 'inset(0% 0%)' : style.clipPath,opacity:style.opacity};
+}
 async function animate(reverse = false) {
-    if (document.documentElement.dataset.motion === 'reduced' || matchMedia('(prefers-reduced-motion: reduce)').matches || !openingRect) return;
-    const f = frame(), current = large.getBoundingClientRect();
-    const rect = origin?.isConnected ? origin.getBoundingClientRect() : openingRect;
-    const tiny = imageTransform(rect, f);
-    const from = reverse ? imageTransform(current, f) : tiny;
+    if (document.documentElement.dataset.motion === 'reduced' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const f = frame(), current = previewPose();
+    const rect = origin?.isConnected ? origin.getBoundingClientRect() : reverse ? undefined : openingRect;
+    const visible = rect && rect.width > 0 && rect.height > 0 && rect.right > 0 && rect.left < innerWidth && rect.bottom > toolbar.getBoundingClientRect().bottom && rect.top < innerHeight;
+    const full = {transform:'none',clipPath:'inset(0% 0%)',opacity:'1'};
+    const tiny = visible ? {...imageMorph(rect, f),opacity:'1'} : {...(reverse ? current : full),opacity:'0'};
     transition?.cancel();
     large.style.transformOrigin = '0 0';
-    const animation = large.animate([{ transform: from }, { transform: reverse ? tiny : 'none' }], {
+    const animation = large.animate(reverse ? [current, tiny] : [tiny, full], {
         duration: reverse ? 200 : 280,
         easing: getComputedStyle(document.documentElement).getPropertyValue('--ease-out').trim(), fill: 'forwards'
     });
     transition = animation;
     await animation.finished.catch(() => {});
-    if (!reverse && transition === animation) { animation.cancel(); large.style.transform = ''; }
+    if (!reverse && transition === animation) { animation.cancel(); transition = undefined; large.style.transform = ''; large.style.clipPath = ''; }
 }
 async function openPhoto(index: number, button?: HTMLElement) {
     closeHoverPreview();
@@ -365,12 +386,14 @@ async function openPhoto(index: number, button?: HTMLElement) {
     transition?.cancel();
     large.style.opacity = '0';
     large.style.transform = '';
+    large.style.clipPath = ''; large.style.transformOrigin = '0 0';
     $('preview-status').textContent = '正在加载照片…';
     $('save-status').textContent = '';
     $('open-saved-folder').classList.add('hidden');
     $('retry-preview').classList.add('hidden');
     $<HTMLButtonElement>('load-detail').disabled = true;
     $('load-detail').textContent = '加载高清'; $('detail-status').textContent = '';
+    $('load-detail').classList.toggle('hidden', photos()[index].local || !saveData);
     large.dataset.previewQuality = 'thumbnail';
     const p = photos()[index];
     $('photo-title').textContent = p.title;
@@ -383,8 +406,10 @@ async function openPhoto(index: number, button?: HTMLElement) {
     ($('prev') as HTMLButtonElement).disabled = index === 0;
     ($('next') as HTMLButtonElement).disabled = index === photos().length - 1;
     large.alt = p.title;
-    if (first)
+    if (first) {
+        delete modal.dataset.closing;
         modal.showModal();
+    }
     try {
         const thumb = origin?.querySelector<HTMLImageElement>('img');
         const src = thumb?.dataset.imageState === 'loaded' ? thumb.currentSrc || thumb.src : p.local ? p.thumb : displayImage(p.thumb, false, saveData);
@@ -414,8 +439,9 @@ async function openPhoto(index: number, button?: HTMLElement) {
     }
 }
 async function closePhoto() { if (closing || !modal.open)
-    return; closing = true; finishDrag(); previewToken++; cancelDetail(); if (!origin?.isConnected) origin = document.querySelector<HTMLElement>(`[data-index="${selected}"]`); if (large.style.opacity === '1')
+    return; closing = true; modal.dataset.closing = 'true'; finishDrag(); previewToken++; cancelDetail(); if (!origin?.isConnected) origin = document.querySelector<HTMLElement>(`[data-index="${selected}"]`); if (Number(large.style.opacity) > 0)
     await animate(true); transition?.cancel(); modal.close(); large.removeAttribute('src'); selected = -1; closing = false;
+    delete modal.dataset.closing;
     if (origin?.isConnected) { const rect = origin.getBoundingClientRect(); if (rect.top < toolbar.getBoundingClientRect().bottom || rect.bottom > innerHeight) origin.scrollIntoView({block:'center',behavior:'instant'}); origin.focus({ preventScroll: true }); }
 }
 $('retry-preview').onclick = () => void openPhoto(selected);
@@ -478,22 +504,22 @@ function finishDrag() {
     if (pointer !== undefined && large.hasPointerCapture(pointer)) large.releasePointerCapture(pointer);
 }
 function returnFromDrag() {
-    const from = getComputedStyle(large).transform;
+    const {transform:from,clipPath,opacity} = previewPose();
     transition?.cancel();
-    if ((dragOffset === 0 && dragBase === 'none') || document.documentElement.dataset.motion === 'reduced' || matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        large.style.transform = ''; return;
+    if ((dragOffset === 0 && dragBase === 'none' && clipPath === 'inset(0% 0%)' && opacity === '1') || document.documentElement.dataset.motion === 'reduced' || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        large.style.transform = ''; large.style.clipPath = ''; large.style.opacity = '1'; return;
     }
-    const animation = large.animate([{transform:from},{transform:'none'}], {
+    const animation = large.animate([{transform:from,clipPath,opacity},{transform:'none',clipPath:'inset(0% 0%)',opacity:'1'}], {
         duration:200, easing:getComputedStyle(document.documentElement).getPropertyValue('--ease-out').trim(), fill:'forwards'
     });
     transition = animation;
     void animation.finished.then(() => {
         if (transition !== animation) return;
-        animation.cancel(); transition = undefined; large.style.transform = '';
+        animation.cancel(); transition = undefined; large.style.transform = ''; large.style.clipPath = ''; large.style.opacity = '1';
     }).catch(() => {});
 }
 large.onpointerdown = e => { if (e.button !== 0 || closing)
-    return; if (dragY !== undefined) return; dragBase = getComputedStyle(large).transform; transition?.cancel(); transition = undefined; large.style.transform = dragBase; dragY = e.clientY; dragPointer = e.pointerId; dragOffset = 0; large.setPointerCapture(e.pointerId); };
+    return; if (dragY !== undefined) return; const pose = previewPose(); dragBase = pose.transform; transition?.cancel(); transition = undefined; large.style.transform = dragBase; large.style.clipPath = pose.clipPath; large.style.opacity = pose.opacity; dragY = e.clientY; dragPointer = e.pointerId; dragOffset = 0; large.setPointerCapture(e.pointerId); };
 large.onpointermove = e => { if (dragY === undefined || dragPointer !== e.pointerId)
     return; dragOffset = e.clientY - dragY; if (dragFrame === undefined) dragFrame = requestAnimationFrame(() => { dragFrame = undefined; paintDrag(); }); };
 large.onpointerup = e => { if (dragY === undefined || dragPointer !== e.pointerId)
@@ -501,8 +527,8 @@ large.onpointerup = e => { if (dragY === undefined || dragPointer !== e.pointerI
     void closePhoto(); else returnFromDrag(); };
 large.onpointercancel = e => { if (dragPointer !== e.pointerId) return; finishDrag(); returnFromDrag(); };
 large.onlostpointercapture = e => { if (dragPointer !== e.pointerId) return; finishDrag(); returnFromDrag(); };
-window.onresize = () => { finishDrag(); transition?.cancel(); large.style.transform = ''; if (modal.open)
-    fit(); };
+window.onresize = () => { finishDrag(); transition?.cancel(); transition = undefined; large.style.transform = ''; large.style.clipPath = ''; if (Number(large.style.opacity) > 0) large.style.opacity = '1'; if (modal.open)
+    fit(); clearTimeout(detailResizeTimer); detailResizeTimer = setTimeout(() => { void loadDetail(true); },250); };
 const preferences = $<HTMLDialogElement>('preferences');
 preferences.addEventListener('close', () => scrollLoading.check());
 let keyConfigured = false;

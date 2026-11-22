@@ -4,15 +4,18 @@
     const motionProfile = {};
     const wait = async (fn) => {
         for (let i = 0; i < 200; i++) { if (fn()) return; await new Promise(resolve => setTimeout(resolve, 50)); }
-        throw Error('Timed out waiting for the renderer');
+        const preview=document.getElementById('preview'),image=document.getElementById('large');
+        throw Error(`Timed out waiting for the renderer: ${JSON.stringify({lastCheck:checks.at(-1),preview:preview?.open,closing:preview?.dataset.closing,opacity:image?.style.opacity,animations:image?.getAnimations().map(animation=>({state:animation.playState,time:animation.currentTime})),preferences:document.getElementById('preferences')?.open})}`);
     };
     const assert = (condition, message) => { if (!condition) throw Error(message); checks.push(message); };
     try {
         await wait(() => window.desktop && document.getElementById('local'));
+        // Keep the ten-second startup network check from racing the isolated manual updater test.
+        document.getElementById('auto-update').checked = false;
         assert(localStorage.getItem('wbsplash.seenRelease') === null, 'test WebView has an independent fresh release state');
         await wait(() => document.getElementById('whats-new')?.open);
         assert(document.getElementById('release-title').textContent.trim().length > 0 && document.querySelectorAll('#release-highlights li').length >= 3, 'new release postcard shows bundled highlights');
-        assert(document.getElementById('release-title').textContent==='点开，风景就在。' && document.querySelectorAll('.release-window svg').length===2 && document.querySelector('.release-thumbnail') && document.querySelector('.release-enlarged') && document.querySelectorAll('#release-highlights li').length===3 && document.querySelector('#release-highlights li').textContent.includes('缩略图'), '0.4.1 postcard has dedicated thumbnail-to-preview artwork and three current browsing highlights');
+        assert(document.getElementById('release-title').textContent==='先看见，自然清晰。' && document.querySelectorAll('.release-window svg').length===2 && document.querySelector('.release-pixels') && document.querySelector('.release-focus-divider') && document.querySelectorAll('#release-highlights li').length===3 && document.querySelector('#release-highlights li').textContent.includes('自动'), 'progressive preview postcard has dedicated pixel-to-clear artwork and three current browsing highlights');
         const releaseCard=document.getElementById('whats-new');
         const modeBeforeCard=document.documentElement.dataset.motion;
         document.documentElement.dataset.motion='reduced';
@@ -75,11 +78,10 @@
             await choose('system');
             assert((await window.desktop.theme()).preferences.mode==='system','system mode restores native system theme following');
             const nativeTheme=window.desktop.theme;
-            const followed=await nativeTheme();
-            window.desktop.theme=async()=>({...followed,dark:false,contrast:false,material:'solid'});
+            window.desktop.theme=async()=>({...await nativeTheme(),dark:false,contrast:false,material:'solid'});
             window.dispatchEvent(new Event('focus'));
             await wait(()=>root.dataset.theme==='light');
-            window.desktop.theme=async()=>({...followed,dark:true,contrast:true,material:'solid'});
+            window.desktop.theme=async()=>({...await nativeTheme(),dark:true,contrast:true,material:'solid'});
             window.dispatchEvent(new Event('focus'));
             await wait(()=>root.dataset.theme==='dark' && root.dataset.contrast==='high');
             assert(document.querySelector('input[name="appearance-mode"][value="system"]').checked,'simulated system light and dark changes update the UI without replacing the follow-system preference');
@@ -152,6 +154,51 @@
         document.documentElement.dataset.motion='normal';
         dragImage.setPointerCapture=()=>{};
         try{
+            const preview=document.getElementById('preview');
+            const photoAnimation=()=>dragImage.getAnimations().find(animation=>animation.effect?.getKeyframes().some(frame=>'transform' in frame));
+            document.getElementById('close-preview').click();await wait(()=>!preview.open);
+            document.querySelector('#grid .photo').click();await wait(()=>!!photoAnimation());
+            const opening=photoAnimation(),openingFrames=opening.effect.getKeyframes();
+            const openingMatrix=new DOMMatrixReadOnly(openingFrames[0].transform);
+            assert(Math.abs(openingMatrix.m11-openingMatrix.m22)<.00001 && openingFrames.every(frame=>frame.clipPath && Number(frame.opacity)===1),'photo opening uses uniform scaling and animated cropping without an extra fade');
+            assert(getComputedStyle(dragImage).transitionDuration==='0s','preview image has no competing CSS opacity transition');
+            opening.pause();opening.currentTime=100;
+            const interruptedStyle=getComputedStyle(dragImage),interruptedTransform=interruptedStyle.transform,interruptedClip=interruptedStyle.clipPath;
+            document.getElementById('close-preview').click();
+            const interruptedClose=photoAnimation()?.effect.getKeyframes()[0];
+            assert(interruptedClose?.transform===interruptedTransform && interruptedClose?.clipPath===interruptedClip && preview.dataset.closing==='true','closing mid-opening retains the exact current transform and crop while dismissing the controls');
+            await wait(()=>!preview.open);
+            assert(!preview.hasAttribute('data-closing'),'completed close clears its choreography marker');
+            const sourceCard=document.querySelector('#grid .photo'),originalRect=sourceCard.getBoundingClientRect;
+            sourceCard.click();await wait(()=>!!photoAnimation());
+            await photoAnimation().finished.catch(()=>{});
+            sourceCard.getBoundingClientRect=()=>new DOMRect(20,-300,300,187.5);
+            try{
+                document.getElementById('close-preview').click();
+                const fade=photoAnimation()?.effect.getKeyframes();
+                assert(fade?.length===2 && fade[0].transform===fade[1].transform && Number(fade[1].opacity)===0,'offscreen source closes with a stationary fade instead of flying outside the window');
+                await wait(()=>!preview.open);
+            }finally{sourceCard.getBoundingClientRect=originalRect;}
+            sourceCard.getBoundingClientRect=()=>new DOMRect(20,-300,300,187.5);
+            try{
+                sourceCard.click();await wait(()=>!!photoAnimation());
+                const fadeIn=photoAnimation();fadeIn.pause();fadeIn.currentTime=80;
+                const alpha=Number(getComputedStyle(dragImage).opacity);
+                dragImage.dispatchEvent(new PointerEvent('pointerdown',{button:0,pointerId:99,clientY:200}));
+                assert(alpha>0 && alpha<1 && Math.abs(Number(getComputedStyle(dragImage).opacity)-alpha)<.001,'interrupting a fallback fade preserves its current brightness');
+                dragImage.dispatchEvent(new PointerEvent('pointercancel',{pointerId:99}));
+                await photoAnimation()?.finished.catch(()=>{});
+                assert(getComputedStyle(dragImage).opacity==='1','cancelled fallback drag settles to full opacity');
+                document.getElementById('close-preview').click();await wait(()=>!preview.open);
+                sourceCard.click();await wait(()=>!!photoAnimation());
+                const resizeFade=photoAnimation();resizeFade.pause();resizeFade.currentTime=80;
+                dragImage.dispatchEvent(new PointerEvent('pointerdown',{button:0,pointerId:99,clientY:200}));
+                window.dispatchEvent(new Event('resize'));
+                assert(getComputedStyle(dragImage).opacity==='1' && getComputedStyle(dragImage).transform==='none' && getComputedStyle(dragImage).clipPath==='none','resize during a partly faded drag restores a fully visible fitted photo');
+                document.getElementById('close-preview').click();await wait(()=>!preview.open);
+            }finally{sourceCard.getBoundingClientRect=originalRect;}
+            sourceCard.click();await wait(()=>dragImage.dataset.previewQuality==='detail');
+            await Promise.all(dragImage.getAnimations().map(animation=>animation.finished.catch(()=>{})));
             dragImage.dispatchEvent(new PointerEvent('pointerdown',{button:0,pointerId:99,clientY:200}));
             dragImage.dispatchEvent(new PointerEvent('pointermove',{pointerId:99,clientY:260}));
             await new Promise(requestAnimationFrame);
@@ -164,6 +211,17 @@
             assert(!!returning && ['m11','m22','m41','m42'].every(key=>Math.abs(startMatrix[key]-releaseMatrix[key])<.01),'normal-motion short drag starts its first keyframe exactly at the dragged transform');
             if(returning)await returning.finished.catch(()=>{});
             assert(getComputedStyle(dragImage).transform==='none','short drag settles exactly to its fitted frame');
+            {
+                const normalWidth=innerWidth,normalHeight=innerHeight;
+                await window.desktop.windowControl('maximize');
+                await wait(()=>innerWidth!==normalWidth || innerHeight!==normalHeight);
+                const photo=dragImage.getBoundingClientRect(),controls=document.querySelector('.photo-bar').getBoundingClientRect();
+                assert(photo.left>=23 && photo.right<=innerWidth-23 && photo.top>=51 && photo.bottom<=controls.top-19 && Math.abs(photo.width/photo.height-1.5)<.01,'maximized preview fills its available frame proportionally without overlapping the controls');
+                if(innerWidth>=1600 && innerHeight>=900)assert(photo.width>860,'a large desktop window shows a photo wider than the old 860px cap');
+                await window.desktop.windowControl('maximize');
+                await wait(()=>innerWidth===normalWidth && innerHeight===normalHeight);
+                assert(dragImage.getBoundingClientRect().right<=innerWidth-23,'restoring a compact window refits the same decoded photo');
+            }
             const baseTop=dragImage.getBoundingClientRect().top;
             dragImage.dispatchEvent(new PointerEvent('pointerdown',{button:0,pointerId:99,clientY:200}));
             for(const clientY of [210,220,230,250])dragImage.dispatchEvent(new PointerEvent('pointermove',{pointerId:99,clientY}));
@@ -189,6 +247,7 @@
             await wait(()=>dragImage.dataset.previewQuality==='detail');
             await Promise.all(dragImage.getAnimations().map(animation=>animation.finished.catch(()=>{})));
             forceReduced=true;document.documentElement.dataset.motion='reduced';
+            assert(getComputedStyle(document.getElementById('preview'),'::backdrop').transitionDuration==='0s','native reduced motion also disables the preview backdrop transition');
             dragImage.dispatchEvent(new PointerEvent('pointerdown',{button:0,pointerId:99,clientY:200}));
             dragImage.dispatchEvent(new PointerEvent('pointermove',{pointerId:99,clientY:250}));
             await new Promise(requestAnimationFrame);
@@ -241,7 +300,7 @@
         const auto = document.getElementById('auto-load'), dataSaver = document.getElementById('save-data');
         auto.checked = false; auto.dispatchEvent(new Event('change'));
         assert(localStorage.getItem('wbsplash.autoLoad') === 'false', 'automatic pagination switch is persisted');
-        assert(dataSaver.checked, 'data saving preview is enabled by default');
+        assert(!dataSaver.checked, 'automatic clear preview is the default for a fresh profile');
         document.getElementById('close-settings').click();
         const before = await window.desktop.cacheStats();
         assert(before.images > 0, 'cache statistics report generated image bytes');
@@ -425,6 +484,51 @@
         let detailReads=0, detailSource=topicPhotos[1].preview;
         Object.defineProperty(topicPhotos[1],'preview',{get(){detailReads++;return detailSource;},set(value){detailSource=value;},configurable:true});
         await wait(()=>document.querySelectorAll('#grid img')[1].dataset.imageState==='loaded');
+        const delayedThumbnail=document.getElementById('large'),thumbnailDecode=delayedThumbnail.decode;
+        let finishThumbnailDecode;
+        delayedThumbnail.decode=()=>new Promise(resolve=>{finishThumbnailDecode=resolve;});
+        document.querySelectorAll('#grid .photo')[1].click();
+        await wait(()=>typeof finishThumbnailDecode==='function');
+        window.dispatchEvent(new Event('resize'));await new Promise(resolve=>setTimeout(resolve,350));
+        assert(detailReads===0 && delayedThumbnail.style.opacity==='0','resize does not start a competing detail before the initial thumbnail is visible');
+        delayedThumbnail.decode=thumbnailDecode;finishThumbnailDecode();
+        await wait(()=>document.getElementById('load-detail').textContent==='重试高清');
+        assert(detailReads===1 && document.getElementById('large').dataset.previewQuality==='thumbnail' && !document.getElementById('network-dialog').open,'default online preview automatically requests clarity once and preserves thumbnail pixels on failure');
+        const failedAutomaticSource=detailSource;
+        topicPhotos[1].preview=fixture.thumb;
+        document.getElementById('load-detail').click();
+        await wait(()=>document.getElementById('large').dataset.previewQuality==='detail');
+        assert(document.getElementById('load-detail').classList.contains('hidden') && !document.getElementById('detail-status').textContent,'clear preview removes loading feedback and redundant quality buttons after decoding');
+        document.getElementById('close-preview').click();await wait(()=>!document.getElementById('preview').open);
+        detailReads=0;
+        document.querySelectorAll('#grid .photo')[1].click();
+        await wait(()=>document.getElementById('large').dataset.previewQuality==='detail');
+        assert(detailReads===1 && document.getElementById('load-detail').classList.contains('hidden'),'default online success upgrades to decoded clarity without pressing a quality button');
+        document.getElementById('close-preview').click();await wait(()=>!document.getElementById('preview').open);
+        {
+            const RealImage=window.Image,sourceProperty=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,'src'),widths=[];
+            const normalWidth=innerWidth,normalHeight=innerHeight;
+            let maximized=false;
+            window.Image=function(...args){const image=new RealImage(...args);Object.defineProperty(image,'src',{get(){return sourceProperty.get.call(image);},set(value){if(String(value).startsWith('https://images.unsplash.com/viewport-fixture')){widths.push(Number(new URL(value).searchParams.get('w')));sourceProperty.set.call(image,fixture.thumb);}else sourceProperty.set.call(image,value);}});return image;};
+            topicPhotos[1].preview='https://images.unsplash.com/viewport-fixture?ixid=preserve';
+            try{
+                document.querySelectorAll('#grid .photo')[1].click();await wait(()=>delayedThumbnail.dataset.previewQuality==='detail');
+                await window.desktop.windowControl('maximize');maximized=true;
+                await wait(()=>innerWidth!==normalWidth || innerHeight!==normalHeight);
+                await new Promise(resolve=>setTimeout(resolve,400));
+                await wait(()=>!document.getElementById('detail-status').textContent);
+                const photo=delayedThumbnail.getBoundingClientRect(),controls=document.querySelector('.photo-bar').getBoundingClientRect();
+                assert(widths.at(-1)>=Math.min(3840,photo.width*Math.min(devicePixelRatio||1,2))-.01 && photo.bottom<=controls.top-19,'maximizing an online preview selects enough physical pixels and refits after its controls settle');
+                const count=widths.length;
+                await window.desktop.windowControl('maximize');maximized=false;await wait(()=>innerWidth===normalWidth && innerHeight===normalHeight);
+                await new Promise(resolve=>setTimeout(resolve,400));
+                assert(widths.length===count && widths.every((width,index)=>index===0 || width>widths[index-1]),'shrinking the window retains decoded pixels without another request or a downgrade');
+                document.getElementById('close-preview').click();await wait(()=>!document.getElementById('preview').open);
+            }finally{window.Image=RealImage;topicPhotos[1].preview=fixture.thumb;if(maximized)await window.desktop.windowControl('maximize');}
+        }
+        dataSaver.checked=true;dataSaver.dispatchEvent(new Event('change'));
+        assert(localStorage.getItem('wbsplash.saveData')==='true','strict data saving remains an explicit persistent choice');
+        topicPhotos[1].preview=failedAutomaticSource;detailReads=0;
         document.querySelectorAll('#grid .photo')[1].click();
         await wait(()=>document.getElementById('large').style.opacity==='1');
         assert(detailReads===0 && document.getElementById('large').dataset.previewQuality==='thumbnail' && !document.getElementById('load-detail').disabled,'data-saving photo opens without reading or requesting its detail URL');
@@ -595,6 +699,39 @@
             await new Promise(resolve=>setTimeout(resolve,50));
             assert(!collectionDialog.open && document.getElementById('group-title').textContent==='Landscape','dismissed collection import does not navigate when its async result arrives');
             window.desktop.list=original;window.desktop.collections=previousCollections;window.desktop.collectionCover=previousCover;window.desktop.importCollection=previousImport;window.desktop.groupPhotos=previousGroup;
+        }
+        {
+            const previousList=window.desktop.list,previousGroup=window.desktop.groupPhotos,previousImport=window.desktop.importCollection,previousCollections=window.desktop.collections;
+            let route='search',pages=[];
+            const batch=async(number)=>{pages.push(number);return {photos:Array.from({length:6},(_,i)=>({...fixture,id:`viewport-${route}-${number}-${i}`})),hasMore:number<20,cached:false};};
+            window.desktop.list=async(_query,number)=>batch(number);
+            window.desktop.groupPhotos=async(_kind,_id,number)=>batch(number);
+            window.desktop.collections=async()=>[];
+            window.desktop.importCollection=async()=>({id:'98765',title:'Viewport Collection',count:120});
+            auto.checked=true;auto.dispatchEvent(new Event('change'));
+            const filled=async(label)=>{
+                await wait(()=>document.querySelector('#grid article')?.dataset.key===`viewport-${route}-1-0`);
+                const first=document.querySelector('#grid .photo');
+                await wait(()=>!document.getElementById('more').disabled && document.querySelector('.more').getBoundingClientRect().top>innerHeight+180);
+                assert(pages.length>1 && pages.every((page,index)=>page===index+1) && first===document.querySelector('#grid .photo'),label+' fills the viewport with serial pages and preserves its first photo node');
+            };
+            try{
+                document.getElementById('query').value='viewport search';document.getElementById('search').dispatchEvent(new Event('submit',{cancelable:true}));
+                await filled('search results');
+                const compactWidth=innerWidth,compactHeight=innerHeight,firstBeforeMaximize=document.querySelector('#grid .photo');
+                await window.desktop.windowControl('maximize');
+                await wait(()=>innerWidth!==compactWidth || innerHeight!==compactHeight);
+                await wait(()=>!document.getElementById('more').disabled && document.querySelector('.more').getBoundingClientRect().top>innerHeight+180);
+                assert(firstBeforeMaximize===document.querySelector('#grid .photo') && pages.every((page,index)=>page===index+1),'maximizing an existing gallery fills the larger viewport without rebuilding its loaded photos');
+                await window.desktop.windowControl('maximize');await wait(()=>innerWidth===compactWidth && innerHeight===compactHeight);
+                route='discovery';pages=[];document.getElementById('topics').click();
+                document.querySelector('[name=discovery-theme][value=architecture]').checked=true;
+                document.querySelector('[name=discovery-color][value=green]').checked=true;
+                document.getElementById('discovery-form').requestSubmit();await filled('discovery results');
+                route='topic';pages=[];document.getElementById('topics').click();document.getElementById('topic-query').value='viewport-topic';document.getElementById('topic-form').requestSubmit();await filled('topic photos');
+                route='collection';pages=[];document.getElementById('collections').click();await wait(()=>document.getElementById('collection-dialog').open);
+                document.getElementById('collection-value').value='98765';document.getElementById('collection-form').requestSubmit();await filled('collection photos');
+            }finally{window.desktop.list=previousList;window.desktop.groupPhotos=previousGroup;window.desktop.importCollection=previousImport;window.desktop.collections=previousCollections;}
         }
         if (window.__WBSPLASH_VERIFY_UPDATE__) {
             const result = await window.__TAURI_INTERNALS__.invoke('desktop', {operation:'smoke-verify-update', args:[]});
