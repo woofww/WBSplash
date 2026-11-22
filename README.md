@@ -36,7 +36,7 @@ WBSplash 是一款桌面照片与壁纸应用。默认 **960 × 680** 的小窗�
 
 ## 下载与安装
 
-前往 **[Releases](https://github.com/woofww/WBSplash-Updates/releases/latest)** 下载已发布版本。[0.3.0](https://github.com/woofww/WBSplash-Updates/releases/tag/v0.3.0) 的 Windows、macOS 构建及发布步骤均已通过。
+前往 **[Releases](https://github.com/woofww/WBSplash-Updates/releases/latest)** 下载已发布版本。[0.4.0](https://github.com/woofww/WBSplash-Updates/releases/tag/v0.4.0) 的 Windows、macOS 构建及发布均已通过；安装包与更新清单已验证可公开下载。
 
 | 系统 | 安装包 | 安装方式 |
 | --- | --- | --- |
@@ -114,7 +114,7 @@ Windows 依赖 WebView2 Runtime，缺失时由安装程序引导安装。当前�
 
 共享照片与业务逻辑，平台样式分别维护。WebView 内控件仍为自绘，不能等同于原生 WinUI 或 AppKit 控件。动画遵循系统“减少动态效果”偏好。
 
-0.4.0 新增外观设置与专属更新卡片：浅色、深色、跟随系统，窗口毛玻璃开关，以及深色高对比度。偏好保存在本机，系统辅助功能优先；详细边界见[外观与主题](Doc/外观与主题.md)。该版本正在准备发布，下载页以已公开版本为准。
+0.4.0 新增外观设置与专属更新卡片：浅色、深色、跟随系统，窗口毛玻璃开关，以及深色高对比度。偏好保存在本机，系统辅助功能优先；详细边界见[外观与主题](Doc/外观与主题.md)。
 
 ## 自动更新
 
