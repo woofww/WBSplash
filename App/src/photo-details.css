@@ -1,0 +1,38 @@
+.preview .photo-bar{--photo-muted:#c5c5cc;display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:24px;row-gap:10px;align-items:center;padding:16px 20px;max-height:calc(100vh - 210px);overflow-y:auto}
+.preview .photo-caption{min-width:0}
+.preview #photo-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;margin:0 0 7px;font-size:16px;font-weight:600;line-height:22px;letter-spacing:0;color:inherit;text-wrap:pretty}
+.preview .photo-credit{display:flex;align-items:baseline;flex-wrap:nowrap;gap:8px;min-width:0;font-size:13px;line-height:20px;color:var(--photo-muted)}
+.preview #credit-label{flex:none;font-size:11px;letter-spacing:.02em}
+.preview #author,.preview #local-origin{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:500;color:inherit;line-height:20px}
+.preview #author{color:#f5f5f7}
+.preview #source{flex:none;font-size:12px;line-height:20px;color:var(--photo-muted)}
+.preview #source-separator{flex:none;color:var(--photo-muted)}
+.preview .photo-facts{display:flex;gap:8px;margin-top:5px;font-size:11px;line-height:18px;color:var(--photo-muted)}
+.preview #dimensions{margin:0;color:inherit;font-size:11px;font-variant-numeric:tabular-nums}
+.photo-tools{display:grid;justify-items:end;gap:8px;min-width:0}
+.photo-navigation{display:flex;align-items:center;gap:5px;color:var(--photo-muted)}
+.photo-navigation .icon{width:28px;height:28px;font-size:21px;color:inherit}
+.photo-navigation #position{min-width:46px;text-align:center;font-size:11px;line-height:20px;font-variant-numeric:tabular-nums}
+.preview .photo-actions{gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.preview .photo-actions :is(.primary,.quiet){min-height:34px;font-size:12px;padding:7px 12px;white-space:nowrap}
+.preview .photo-actions .icon{width:32px;height:34px}
+.photo-feedback{grid-column:1/-1;display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 14px;min-height:18px}
+.photo-info{grid-column:1/-1;border-top:1px solid #ffffff24;padding-top:8px;min-width:0}
+.photo-info summary{cursor:pointer;font-size:12px;line-height:22px;color:inherit}
+.photo-info summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+#photo-info-summary{display:inline-block;max-width:65%;margin-left:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;color:var(--photo-muted);font-size:11px}
+.photo-info-body{height:112px;overflow-y:auto;padding-top:10px;color:var(--photo-muted);font-size:12px}
+.photo-info-body>p{margin:0;line-height:20px}
+.photo-info-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 18px;margin:0 0 10px}
+.photo-info-list div{min-width:0}.photo-info-list dt{font-size:10px;line-height:16px;color:var(--photo-muted)}.photo-info-list dd{margin:2px 0 0;color:#f5f5f7;font-size:12px;line-height:18px;overflow-wrap:anywhere}
+.photo-info-body .photo-info-note{font-size:10px;line-height:18px}
+.photo-info-retry{margin-top:8px;color:inherit;text-decoration:underline}
+.preview .photo-feedback :is(#save-status,.detail-status){width:auto;min-height:0;margin:0;font-size:11px;line-height:18px;color:var(--photo-muted)}
+.preview .photo-feedback :is(#save-status,.detail-status):empty{display:none}
+[data-platform=macos] .preview #photo-title{font-weight:600;letter-spacing:-.15px}
+[data-platform=macos] .preview .photo-navigation .icon{border-radius:50%}
+[data-contrast=high] .preview .photo-bar{--photo-muted:#d6d6d6}
+[data-contrast=high] .preview #author{color:#fff}
+@media(max-width:800px){.preview .photo-bar{grid-template-columns:minmax(0,1fr);gap:10px;padding:13px 16px}.photo-tools{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.preview #photo-title{font-size:15px;line-height:21px}.photo-feedback{min-height:18px}}
+@media(max-width:800px){.photo-info-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(forced-colors:active){.preview .photo-bar{--photo-muted:CanvasText}.preview #author{color:LinkText}.preview #source{color:LinkText}.photo-info-list dd{color:CanvasText}.photo-info{border-color:CanvasText}}

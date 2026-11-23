@@ -10,6 +10,51 @@ pub struct Service {
     pub client: reqwest::Client,
     pub key: String,
 }
+pub fn photo_info(data: &Value) -> Value {
+    fn text(value: &Value) -> Option<String> {
+        value
+            .as_str()
+            .map(str::trim)
+            .filter(|s| {
+                !s.is_empty() && !["unknown", "n/a", "null"].contains(&s.to_lowercase().as_str())
+            })
+            .map(|s| s.chars().take(100).collect())
+    }
+    fn number(value: &Value) -> Option<f64> {
+        value
+            .as_f64()
+            .or_else(|| value.as_str()?.parse().ok())
+            .filter(|n| n.is_finite() && *n > 0.0 && *n <= 100_000_000.0)
+    }
+    let exif = &data["exif"];
+    let camera = text(&exif["name"]).or_else(|| {
+        let make = text(&exif["make"]);
+        let model = text(&exif["model"]);
+        match (make, model) {
+            (Some(make), Some(model))
+                if !model.to_lowercase().starts_with(&make.to_lowercase()) =>
+            {
+                Some(format!("{make} {model}"))
+            }
+            (_, Some(model)) => Some(model),
+            (make, _) => make,
+        }
+    });
+    let location = text(&data["location"]["name"]).or_else(|| {
+        let parts: Vec<String> = [
+            text(&data["location"]["city"]),
+            text(&data["location"]["country"]),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        (!parts.is_empty()).then(|| parts.join(", "))
+    });
+    let iso = number(&exif["iso"]).filter(|n| n.fract() == 0.0);
+    let exposure = text(&exif["exposure_time"])
+        .or_else(|| number(&exif["exposure_time"]).map(|n| n.to_string()));
+    json!({"camera":camera,"location":location,"focalLength":number(&exif["focal_length"]),"aperture":number(&exif["aperture"]),"exposureTime":exposure,"iso":iso})
+}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SearchFilters {
@@ -275,6 +320,26 @@ fn mime_format(value: &str) -> Result<(&'static str, &'static str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn public_shooting_info_handles_missing_and_invalid_metadata() {
+        let info = photo_info(
+            &json!({"exif":{"make":"NIKON","model":"NIKON Z 6","aperture":"1.8","focal_length":"35","exposure_time":"1/125","iso":200},"location":{"city":"Kyoto","country":"Japan"}}),
+        );
+        assert_eq!(info["camera"], "NIKON Z 6");
+        assert_eq!(info["aperture"], 1.8);
+        assert_eq!(info["focalLength"], 35.0);
+        assert_eq!(info["location"], "Kyoto, Japan");
+        assert_eq!(info["exposureTime"], "1/125");
+        let invalid = photo_info(
+            &json!({"exif":{"name":"unknown","iso":2.5,"aperture":"NaN","focal_length":-5},"location":null}),
+        );
+        assert!(invalid.as_object().unwrap().values().all(Value::is_null));
+        assert!(photo_info(&json!({}))
+            .as_object()
+            .unwrap()
+            .values()
+            .all(Value::is_null));
+    }
     #[test]
     fn search_filters_are_encoded_validated_and_part_of_the_cache_key() {
         let defaults: SearchFilters = serde_json::from_value(json!({})).unwrap();

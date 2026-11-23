@@ -7,6 +7,7 @@
 .release-focus-divider{position:absolute;left:50%;inset-block:8px;width:1px;background:#ffffff90}
 .release-focus-labels{display:flex;justify-content:space-between;width:280px;color:var(--muted);font-size:11px}
 .release-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.release-photo-art{height:138px;background:none;gap:20px;display:flex;justify-content:center;margin:10px 0 18px}.release-photo-window{width:210px;height:118px;flex:none;transition:transform 250ms var(--ease-out),opacity 250ms var(--ease-out)}.release-viewfinder{position:absolute;inset:12px;border:1px solid #ffffffa0;border-radius:2px}.release-photo-note{display:flex;flex-direction:column;gap:10px;font-size:10px;color:var(--muted)}.release-photo-note b{font-size:13px;color:inherit;font-weight:500}@starting-style{.release-sheet[open] .release-photo-window{opacity:0;transform:translateY(6px)}}@media(max-width:520px){.release-photo-art{gap:12px}.release-photo-window{width:165px;height:100px}.release-photo-note b{font-size:12px}}[data-motion=reduced] .release-photo-window{transition:none}
 .release-sheet .release-bottom{align-items:center;margin-top:20px;gap:12px}
 .release-sheet .release-highlights li{padding-top:10px;padding-bottom:10px}
 [data-theme=dark] .release-window{background:#24323d;color:#a8c8d6}

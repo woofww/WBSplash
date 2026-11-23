@@ -27,11 +27,20 @@ export function mountAppearance(api: {setAppearance(value: AppearancePreferences
     let revision = -1;
     let last: SystemTheme | undefined;
     let saving = false;
+    let transitionTimer: ReturnType<typeof setTimeout> | undefined;
     const apply = (theme: SystemTheme) => {
         if ((theme.revision ?? 0) < revision) return;
+        const root = document.documentElement;
+        const reduced = theme.reducedMotion || theme.contrast || document.hidden || (typeof matchMedia === 'function' && (matchMedia('(prefers-reduced-motion: reduce)').matches || matchMedia('(forced-colors: active)').matches || matchMedia('(prefers-contrast: more)').matches));
+        if (reduced || !last || last.dark !== theme.dark) {
+            clearTimeout(transitionTimer);
+            if (last && last.dark !== theme.dark && !last.contrast && !last.reducedMotion && !reduced) {
+                root.dataset.themeTransition = 'true';
+                transitionTimer = setTimeout(() => { delete root.dataset.themeTransition; },250);
+            } else delete root.dataset.themeTransition;
+        }
         revision = theme.revision ?? 0;
         last = theme;
-        const root = document.documentElement;
         if (theme.platform) root.dataset.platform = theme.platform;
         root.dataset.material = theme.material || 'solid';
         root.dataset.theme = theme.dark ? 'dark' : 'light';

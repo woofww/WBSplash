@@ -1,4 +1,10 @@
 .appearance-settings{margin-top:18px;border-bottom:1px solid var(--line);padding-bottom:12px}
+/* Scope the experiment to interface colors; image decoding and photo motion stay independent. */
+:root[data-theme-transition]{--theme-colors:background-color 200ms ease,color 200ms ease,border-color 200ms ease;transition:var(--theme-colors)}
+:root[data-theme-transition] :is(body,#app,main,.toolbar,.photo-bar,.tab,.icon,.quiet,.small,.primary,.text,#search,#query,.theme-option span,.hint,.sheet>p,.choice,.choice small,.sheet input,.release-window){transition:var(--theme-colors),opacity 200ms var(--ease-out),transform 200ms var(--ease-out)}
+:root[data-theme-transition] .sheet{transition:var(--theme-colors),opacity 250ms var(--ease-out),transform 250ms var(--ease-out),display 250ms allow-discrete,overlay 250ms allow-discrete}
+:root[data-motion=reduced][data-theme-transition],:root[data-motion=reduced][data-theme-transition] *,:root[data-contrast=high][data-theme-transition],:root[data-contrast=high][data-theme-transition] *{transition:none!important}
+@media(prefers-reduced-motion:reduce),(forced-colors:active),(prefers-contrast:more){:root[data-theme-transition],:root[data-theme-transition] *{transition:none!important}}
 .appearance-settings h3{font-size:14px;margin:0 0 14px;font-weight:600}
 .theme-options{display:flex;gap:6px;flex-wrap:wrap;margin:0;padding:0;border:0;min-width:0}
 .theme-options legend{font-size:12px;color:var(--muted);margin-bottom:10px}

@@ -345,6 +345,22 @@ async fn desktop(
                 .await?;
             list_result(&data, number, cached)
         }
+        "photo-info" => {
+            let pid = id(arg(&args, 0)?)?;
+            if pid.starts_with("local-") {
+                return Err("本地照片拍摄信息暂未接入".into());
+            }
+            let _permit = state
+                .collection_metadata
+                .acquire()
+                .await
+                .map_err(|_| "元数据读取已停止")?;
+            let (data, _) = state
+                .service()?
+                .cached(&format!("/photos/{pid}"), &state.metadata, false)
+                .await?;
+            Ok(service::photo_info(&data))
+        }
         "topics" => {
             let number = page(&args, 0)?;
             let (data, _) = state

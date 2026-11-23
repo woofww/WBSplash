@@ -4,6 +4,7 @@ import './macos.css';
 import './hover-preview.css';
 import './discovery.css';
 import './appearance.css';
+import './photo-details.css';
 import './desktop';
 import { mountLazyImages } from './lazy-images';
 import { renderGallery } from './gallery';
@@ -15,6 +16,9 @@ import { networkNotice } from './network-notice';
 import { mountScrollLoading } from './scroll-loading';
 import { displayImage } from './display-image';
 import { imageMorph, previewFrame } from './motion';
+import { mountPhotoDetails } from './photo-details';
+import { mountPhotoInfo, type PhotoInfo } from './photo-info';
+import { mountDesktopPreview } from './desktop-preview';
 import { mountUpdater } from './updater';
 import { mountAppearance, type AppearancePreferences, type SystemTheme } from './appearance';
 import appIcon from '../assets/icon.svg?url';
@@ -50,6 +54,7 @@ declare global {
     interface Window {
         desktop: {
             connection(): Promise<Connection>;
+            photoInfo(id: string): Promise<PhotoInfo>;
             setKey(key: string): Promise<boolean>;
             clearKey(): Promise<boolean>;
             list(query: string, page: number, refresh: boolean, filters?:SearchFilters): Promise<{
@@ -115,7 +120,7 @@ const icon = (key: keyof typeof icons) => `<svg viewBox="0 0 24 24" aria-hidden=
 document.querySelector('#app')!.innerHTML = `
 <header class="toolbar"><div class="brand"><img src="${appIcon}" alt="" class="brand-mark">WBSplash</div><nav aria-label="图库"><button id="online" class="tab selected">精选</button><button id="local" class="tab">本地图库</button><button id="topics" class="tab">专题</button></nav><div class="tools"><button id="collections" class="icon" title="导入 Collection" aria-label="导入 Collection"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="5" y="7" width="16" height="14" rx="2"></rect><path d="M17 3H3v14M9 14h8m-4-4v8"></path></svg></button><button id="cache" class="icon" title="缓存与存储" aria-label="缓存与存储">${icon('storage')}</button><button id="settings" class="icon" title="连接设置" aria-label="连接设置">${icon('settings')}</button></div></header>
 <main><div class="gallery-tools"><form id="search"><span>${icon('search')}</span><input id="query" maxlength="100" placeholder="搜索山野、海岸、建筑…" aria-label="搜索 Unsplash 照片"><button class="small" type="submit">搜索</button></form><div id="local-commands" class="local-commands hidden"><button id="directory" class="small">打开文件夹</button><button id="import" class="small">添加文件</button><span id="folder-name" class="folder-name">本地图库</span></div><span id="group-title" class="group-title hidden"></span><span id="count" class="subtle"></span></div><div id="status" role="status" aria-live="polite"></div><div id="empty" class="empty hidden"></div><div id="grid" class="grid"></div><div class="more"><button id="more" class="small hidden">继续浏览</button></div></main>
-<dialog id="preview" class="preview" aria-label="照片预览"><button id="close-preview" class="icon close" aria-label="关闭预览">${icon('close')}</button><div id="preview-status" class="preview-status" role="status"></div><img id="large" alt="" draggable="false"><footer class="photo-bar"><div class="photo-caption"><strong id="photo-title"></strong><div><button id="author" class="text"></button><span id="source-separator"> / </span><button id="source" class="text">Unsplash</button><span id="dimensions"></span></div></div><div class="photo-actions"><button id="prev" class="icon" aria-label="上一张">‹</button><span id="position"></span><button id="next" class="icon" aria-label="下一张">›</button><button id="save" class="primary">${icon('download')}保存原图</button><button id="save-as" class="icon" title="另存为…" aria-label="另存为…">…</button></div><p id="save-status" role="status" aria-live="polite"></p></footer></dialog>
+<dialog id="preview" class="preview" aria-label="照片预览"><button id="close-preview" class="icon close" aria-label="关闭预览">${icon('close')}</button><div id="preview-status" class="preview-status" role="status"></div><img id="large" alt="" draggable="false"><footer class="photo-bar"><div class="photo-caption"><h2 id="photo-title"></h2><div class="photo-credit"><span id="credit-label">摄影</span><button id="author" class="text"></button><span id="local-origin" class="hidden"></span><span id="source-separator" aria-hidden="true">·</span><button id="source" class="text">Unsplash</button></div><div class="photo-facts"><span>原始尺寸</span><span id="dimensions"></span></div></div><div class="photo-tools"><div class="photo-navigation" role="group" aria-label="浏览照片"><button id="prev" class="icon" aria-label="上一张">‹</button><span id="position" aria-live="polite"></span><button id="next" class="icon" aria-label="下一张">›</button></div><div class="photo-actions"><button id="save" class="primary">${icon('download')}保存原图</button><button id="save-as" class="icon" title="另存为…" aria-label="另存为…">…</button></div></div><div class="photo-feedback"><p id="save-status" role="status" aria-live="polite"></p></div></footer></dialog>
 <dialog id="preferences" class="sheet" aria-labelledby="settings-title"><div class="sheet-heading"><h2 id="settings-title">连接设置</h2><button id="close-settings" class="icon" aria-label="关闭设置">${icon('close')}</button></div><p>连接 Unsplash，发现更多摄影作品。</p><form id="key-form"><label for="key">Access Key</label><input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴你的 Access Key"><p class="hint">密钥仅在本机使用，保存到系统凭据库。无需 Secret Key。</p><div class="row"><button id="connect" class="primary" type="submit">保存并连接</button><button id="forget" class="quiet" type="button">移除密钥</button></div></form><p id="connection-status" role="status" aria-live="polite"></p></dialog>
 <dialog id="storage" class="sheet" aria-labelledby="storage-title"><div class="sheet-heading"><h2 id="storage-title">缓存与存储</h2><button id="close-cache" class="icon" aria-label="关闭缓存管理">${icon('close')}</button></div><p>把空间留给喜欢的照片。</p><div class="storage-total"><span>可清理缓存</span><strong id="cache-total">正在读取…</strong></div><div class="storage-row"><span>本地缩略图与预览缓存</span><span id="image-size">—</span></div><div class="storage-row"><span>图库请求缓存</span><span id="metadata-size">—</span></div><p class="hint">清理应用生成的图片预览和图库请求数据，源图、已保存照片与连接密钥保留。系统 WebView 的网络缓存由系统管理，不计入此处。</p><button id="clear-cache" class="primary" disabled>清理缓存</button><p id="cache-status" role="status" aria-live="polite"></p></dialog>`;
 const api = window.desktop;
@@ -298,8 +303,12 @@ $('grid').onclick = e => { const author = (e.target as HTMLElement).closest<HTML
     void openPhoto(Number(target.dataset.index), target);
 } };
 const modal = $<HTMLDialogElement>('preview'), large = $<HTMLImageElement>('large');
+const updatePhotoDetails = mountPhotoDetails(document.querySelector('.photo-caption')!);
+document.querySelector('.photo-feedback')!.insertAdjacentHTML('beforebegin','<details id="photo-info" class="photo-info"><summary>拍摄信息<span id="photo-info-summary">相机与曝光参数</span></summary><div id="photo-info-body" class="photo-info-body"></div></details>');
+const updatePhotoInfo = mountPhotoInfo($<HTMLDetailsElement>('photo-info'),id => api.photoInfo(id),refreshCaptionLayout);
+mountDesktopPreview(()=> modal.open && !closing && selected>=0 && Number(large.style.opacity)>0 && large.getAttribute('src') ? {src:large.currentSrc || large.src,title:photos()[selected].title} : undefined);
 $('save').insertAdjacentHTML('beforebegin', '<button id="load-detail" class="quiet">加载高清</button>');
-document.querySelector('.photo-bar')!.insertAdjacentHTML('beforeend','<p id="detail-status" class="detail-status" role="status" aria-live="polite"></p>');
+document.querySelector('.photo-feedback')!.insertAdjacentHTML('beforeend','<p id="detail-status" class="detail-status" role="status" aria-live="polite"></p>');
 let detailLoading: HTMLImageElement | undefined;
 let detailWidth = 0, detailResizeTimer: ReturnType<typeof setTimeout> | undefined;
 function cancelDetail() { clearTimeout(detailResizeTimer); detailWidth = 0; detailLoading?.removeAttribute('src'); detailLoading = undefined; }
@@ -351,6 +360,12 @@ async function loadDetail(upgrade = false) {
 $('load-detail').onclick = () => void loadDetail();
 function frame(ratio = large.naturalWidth / large.naturalHeight || 1.5) { return previewFrame(innerWidth, document.querySelector('.photo-bar')!.getBoundingClientRect().top, ratio); }
 function fit(ratio?: number) { const f = frame(ratio); Object.assign(large.style, { width: f.width + 'px', height: f.height + 'px', left: f.left + 'px', top: f.top + 'px' }); }
+function refreshCaptionLayout() {
+    if (!modal.open || closing || Number(large.style.opacity) <= 0) return;
+    const token = previewToken, motion = transition;
+    if (motion?.playState === 'running') { void motion.finished.then(() => { if (token === previewToken) refreshCaptionLayout(); }).catch(() => {}); }
+    else if (dragY === undefined) fit();
+}
 function previewPose() {
     const style = getComputedStyle(large);
     return {transform:style.transform,clipPath:style.clipPath === 'none' ? 'inset(0% 0%)' : style.clipPath,opacity:style.opacity};
@@ -385,6 +400,7 @@ async function openPhoto(index: number, button?: HTMLElement) {
     openingRect = origin?.getBoundingClientRect();
     transition?.cancel();
     large.style.opacity = '0';
+    $<HTMLButtonElement>('desktop-preview-button').disabled=true;
     large.style.transform = '';
     large.style.clipPath = ''; large.style.transformOrigin = '0 0';
     $('preview-status').textContent = '正在加载照片…';
@@ -396,12 +412,8 @@ async function openPhoto(index: number, button?: HTMLElement) {
     $('load-detail').classList.toggle('hidden', photos()[index].local || !saveData);
     large.dataset.previewQuality = 'thumbnail';
     const p = photos()[index];
-    $('photo-title').textContent = p.title;
-    $('author').textContent = p.author;
-    ($('author') as HTMLButtonElement).disabled = p.local;
-    $('source').classList.toggle('hidden', p.local);
-    $('source-separator').classList.toggle('hidden', p.local);
-    $('dimensions').textContent = `${p.width} × ${p.height}`;
+    updatePhotoDetails(p);
+    updatePhotoInfo(p.id,p.local);
     $('position').textContent = `${index + 1} / ${photos().length}`;
     ($('prev') as HTMLButtonElement).disabled = index === 0;
     ($('next') as HTMLButtonElement).disabled = index === photos().length - 1;
@@ -419,6 +431,7 @@ async function openPhoto(index: number, button?: HTMLElement) {
             try { await large.decode(); } catch { if (token === previewToken) large.onerror?.(new Event('error')); return; }
             if (token !== previewToken || !modal.open) return;
             fit(); large.style.opacity = '1'; $('preview-status').textContent = '';
+            $<HTMLButtonElement>('desktop-preview-button').disabled=false;
             large.onload = large.onerror = null;
             $<HTMLButtonElement>('load-detail').disabled = false;
             $('retry-preview').classList.add('hidden');
@@ -507,7 +520,7 @@ function returnFromDrag() {
     const {transform:from,clipPath,opacity} = previewPose();
     transition?.cancel();
     if ((dragOffset === 0 && dragBase === 'none' && clipPath === 'inset(0% 0%)' && opacity === '1') || document.documentElement.dataset.motion === 'reduced' || matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        large.style.transform = ''; large.style.clipPath = ''; large.style.opacity = '1'; return;
+        large.style.transform = ''; large.style.clipPath = ''; large.style.opacity = '1'; fit(); return;
     }
     const animation = large.animate([{transform:from,clipPath,opacity},{transform:'none',clipPath:'inset(0% 0%)',opacity:'1'}], {
         duration:200, easing:getComputedStyle(document.documentElement).getPropertyValue('--ease-out').trim(), fill:'forwards'
@@ -515,7 +528,7 @@ function returnFromDrag() {
     transition = animation;
     void animation.finished.then(() => {
         if (transition !== animation) return;
-        animation.cancel(); transition = undefined; large.style.transform = ''; large.style.clipPath = ''; large.style.opacity = '1';
+        animation.cancel(); transition = undefined; large.style.transform = ''; large.style.clipPath = ''; large.style.opacity = '1'; fit();
     }).catch(() => {});
 }
 large.onpointerdown = e => { if (e.button !== 0 || closing)

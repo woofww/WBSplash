@@ -35,3 +35,31 @@ test('stale theme responses cannot undo a newer choice and failed saves restore 
     } finally {globalThis.document=oldDocument;}
 });
 
+test('theme color motion starts only for accepted changes and retargets without queuing',()=>{
+    const old={document:globalThis.document,matchMedia:globalThis.matchMedia,setTimeout:globalThis.setTimeout,clearTimeout:globalThis.clearTimeout};
+    const modes=['system','light','dark'].map(value=>({value,checked:false,disabled:false}));
+    const nodes=new Map(['preferences','appearance-glass','appearance-contrast','appearance-status','glass-hint'].map(id=>[id,{querySelector:()=>({insertAdjacentHTML(){}})}]));
+    const root={dataset:{},style:{setProperty(){}}},timers=new Map();let next=0,forced=false,mediaReduced=false,contrastMore=false;
+    globalThis.document={documentElement:root,hidden:false,getElementById:id=>nodes.get(id),querySelectorAll:()=>modes};
+    globalThis.matchMedia=query=>({matches:query.includes('forced-colors')?forced:query.includes('prefers-contrast')?contrastMore:mediaReduced});
+    globalThis.setTimeout=fn=>{timers.set(++next,fn);return next;};globalThis.clearTimeout=id=>timers.delete(id);
+    const base={dark:false,accent:'#007aff',onAccent:'#fff',reducedMotion:false,contrast:false,material:'solid',revision:1};
+    try{
+        const apply=mountAppearance({setAppearance:async()=>base});
+        apply(base);assert.equal(root.dataset.themeTransition,undefined,'first paint is immediate');
+        apply({...base,dark:true,revision:2});assert.equal(root.dataset.themeTransition,'true');assert.equal(timers.size,1);
+        apply({...base,dark:true,revision:2});assert.equal(timers.size,1);assert.equal(next,1,'native echo does not restart motion');
+        apply(base);assert.equal(root.dataset.theme,'dark');assert.equal(root.dataset.themeTransition,'true','stale response cannot interrupt motion');
+        apply({...base,revision:3});assert.equal(root.dataset.theme,'light');assert.equal(timers.size,1,'reverse replaces the previous cleanup');
+        [...timers.values()][0]();timers.clear();assert.equal(root.dataset.themeTransition,undefined);
+        apply({...base,dark:true,revision:4});apply({...base,dark:true,reducedMotion:true,revision:5});
+        assert.equal(root.dataset.themeTransition,undefined);assert.equal(timers.size,0,'accessibility change interrupts active motion');
+        apply({...base,revision:6});assert.equal(root.dataset.themeTransition,undefined,'leaving reduced motion does not animate the same change');
+        apply({...base,dark:true,contrast:true,revision:7});assert.equal(root.dataset.themeTransition,undefined);
+        document.hidden=true;apply({...base,revision:8});assert.equal(root.dataset.themeTransition,undefined);document.hidden=false;
+        forced=true;apply({...base,dark:true,revision:9});assert.equal(root.dataset.themeTransition,undefined);forced=false;
+        mediaReduced=true;apply({...base,revision:10});assert.equal(root.dataset.themeTransition,undefined);
+        mediaReduced=false;contrastMore=true;apply({...base,dark:true,revision:11});assert.equal(root.dataset.themeTransition,undefined,'system increased contrast bypasses motion too');
+    }finally{Object.assign(globalThis,old);}
+});
+

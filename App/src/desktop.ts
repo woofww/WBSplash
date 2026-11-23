@@ -20,6 +20,7 @@ if (isTauri()) {
         theme: call('theme'), setAppearance: call('set-appearance'), topics: call('topics'), groupPhotos: call('group-photos'),
         collections: call('collections'), importCollection: call('import-collection'),
         collectionCover: call('collection-cover'),
+        photoInfo: call('photo-info'),
         windowControl: call('window-control'),
         updateVersion: call('update-version'), checkUpdate: call('check-update'), installUpdate: call('install-update'),
         onUpdateProgress(callback: (progress: unknown) => void) {

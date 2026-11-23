@@ -15,7 +15,7 @@
         assert(localStorage.getItem('wbsplash.seenRelease') === null, 'test WebView has an independent fresh release state');
         await wait(() => document.getElementById('whats-new')?.open);
         assert(document.getElementById('release-title').textContent.trim().length > 0 && document.querySelectorAll('#release-highlights li').length >= 3, 'new release postcard shows bundled highlights');
-        assert(document.getElementById('release-title').textContent==='先看见，自然清晰。' && document.querySelectorAll('.release-window svg').length===2 && document.querySelector('.release-pixels') && document.querySelector('.release-focus-divider') && document.querySelectorAll('#release-highlights li').length===3 && document.querySelector('#release-highlights li').textContent.includes('自动'), 'progressive preview postcard has dedicated pixel-to-clear artwork and three current browsing highlights');
+        assert(document.getElementById('release-title').textContent==='让每张照片，有迹可循。' && document.querySelector('.release-photo-window svg') && document.querySelector('.release-viewfinder') && document.querySelector('.release-photo-note') && document.querySelectorAll('#release-highlights li').length===3, 'photography postcard has its current title, dedicated viewfinder artwork and three bundled highlights');
         const releaseCard=document.getElementById('whats-new');
         const modeBeforeCard=document.documentElement.dataset.motion;
         document.documentElement.dataset.motion='reduced';
@@ -55,9 +55,17 @@
             assert(getComputedStyle(document.getElementById('appearance-glass')).appearance==='none' && getComputedStyle(document.getElementById('appearance-glass'),'::before').content!=='none','appearance switches render a track and thumb while keeping native input semantics');
             await choose('dark');
             assert(root.dataset.theme==='dark' && getComputedStyle(root).colorScheme==='dark','dark setting updates the actual WebView and native controls');
+            if(!initial.reducedMotion && !matchMedia('(prefers-reduced-motion: reduce)').matches && !matchMedia('(forced-colors: active)').matches && !matchMedia('(prefers-contrast: more)').matches){
+                const surface=document.getElementById('preferences');
+                getComputedStyle(surface).backgroundColor;
+                assert(root.dataset.themeTransition==='true' && surface.getAnimations().some(animation=>animation.transitionProperty==='background-color'),'normal theme changes create a real color transition on the settings surface');
+                await wait(()=>!root.hasAttribute('data-theme-transition'));
+                assert(getComputedStyle(surface).backgroundColor==='rgb(41, 41, 41)','theme transition settles to the exact existing dark palette');
+            }else assert(!root.hasAttribute('data-theme-transition'),'system accessibility preference bypasses the theme transition');
             document.getElementById('appearance-contrast').click();
             await wait(()=>!document.getElementById('appearance-contrast').disabled && root.dataset.contrast==='high');
             assert(root.dataset.material==='solid' && getComputedStyle(document.querySelector('.toolbar')).backgroundColor==='rgb(0, 0, 0)' && getComputedStyle(document.getElementById('preferences')).color==='rgb(255, 255, 255)','high contrast renders black surfaces and white text, with native glass paused');
+            assert(!root.hasAttribute('data-theme-transition'),'high contrast applies immediately without interpolating its palette');
             const luminance=color=>{const c=color.match(/[\d.]+/g).slice(0,3).map(v=>Number(v)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);return c[0]*.2126+c[1]*.7152+c[2]*.0722;};
             const ratio=(a,b)=>{const values=[luminance(a),luminance(b)].sort((a,b)=>b-a);return (values[0]+.05)/(values[1]+.05);};
             const hintStyle=getComputedStyle(document.getElementById('contrast-hint'));
@@ -112,6 +120,8 @@
             assert(!hover.matches(':popover-open'), 'hover preview does not open before one second');
             leave(); await new Promise(resolve=>setTimeout(resolve,450));
             assert(!hover.matches(':popover-open'), 'leaving before one second cancels hover preview');
+            await window.__TAURI_INTERNALS__.invoke('desktop',{operation:'smoke-focus',args:[]});
+            await wait(()=>document.hasFocus());
             const hoverEvents=[];
             const trackHover=e=>hoverEvents.push({type:e.type,target:e.target?.id||e.target?.tagName,related:e.relatedTarget?.tagName});
             for(const type of ['scroll','blur','resize','pointerout','pointerdown'])window.addEventListener(type,trackHover,true);
@@ -744,6 +754,73 @@
                 route='collection';pages=[];document.getElementById('collections').click();await wait(()=>document.getElementById('collection-dialog').open);
                 document.getElementById('collection-value').value='98765';document.getElementById('collection-form').requestSubmit();await filled('collection photos');
             }finally{window.desktop.list=previousList;window.desktop.groupPhotos=previousGroup;window.desktop.importCollection=previousImport;window.desktop.collections=previousCollections;}
+        }
+        {
+            document.getElementById('view-roadmap').click();
+            const roadmap=document.getElementById('roadmap');
+            assert(roadmap.open && roadmap.textContent.includes('本版本 · 0.5.0') && roadmap.textContent.includes('待讨论') && !roadmap.textContent.includes('版本待确认') && document.querySelectorAll('#roadmap-history details').length===2,'roadmap distinguishes the current version, uncommitted candidate ideas and verified release history');
+            document.querySelector('#roadmap-history summary').click();
+            assert(document.querySelector('#roadmap-history details').open,'release history expands without leaving the app');
+            roadmap.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0,clientX:1,clientY:1}));
+            roadmap.dispatchEvent(new MouseEvent('click',{bubbles:true,button:0,clientX:1,clientY:1}));
+            assert(!roadmap.open,'roadmap supports dismissal outside the card');
+            const oldList=window.desktop.list,oldInfo=window.desktop.photoInfo,oldSaver=dataSaver.checked;
+            auto.checked=false;auto.dispatchEvent(new Event('change'));dataSaver.checked=true;dataSaver.dispatchEvent(new Event('change'));
+            const title='A long photographic title <script>literal text</script> '.repeat(6);
+            window.desktop.list=async()=>({photos:[{...fixture,id:'shooting-a',local:false,title,author:'Photographer A',authorUrl:'https://unsplash.com/@a',sourceUrl:'https://unsplash.com/photos/a'},{...fixture,id:'shooting-b',local:false,title:'Second photo'},{...fixture,id:'local-shooting',local:true,title:'local-file.jpg',author:'Pictures'}],hasMore:false,cached:false});
+            let calls=0,fail=true;
+            window.desktop.photoInfo=async()=>{calls++;if(fail)throw Error('offline');return {camera:'NIKON Z 6',focalLength:35,aperture:1.8,exposureTime:'1/125',iso:200,location:'Kyoto'};};
+            try {
+                document.getElementById('query').value='shooting fixture';document.getElementById('search').dispatchEvent(new Event('submit',{cancelable:true}));
+                await wait(()=>document.querySelector('#grid article')?.dataset.key==='shooting-a');
+                document.querySelector('#grid .photo').click();
+                const preview=document.getElementById('preview'),info=document.getElementById('photo-info'),image=document.getElementById('large');
+                await wait(()=>preview.open && image.style.opacity==='1');
+                assert(calls===0 && !info.open && !info.classList.contains('hidden'),'opening an online photo does not request shooting metadata');
+                assert(document.getElementById('photo-title').textContent===title.trim() && document.getElementById('photo-title').title===title && !document.querySelector('#photo-title script') && document.getElementById('credit-label').textContent==='摄影','long titles remain literal and photographer attribution has a separate label');
+                info.querySelector('summary').click();await wait(()=>info.querySelector('.photo-info-retry'));
+                assert(calls===1 && !document.getElementById('network-dialog').open,'metadata failure stays inline and does not interrupt browsing');
+                fail=false;info.querySelector('button').click();await wait(()=>info.querySelectorAll('dd').length===6);
+                assert(calls===2 && info.textContent.includes('1/125 s') && info.textContent.includes('f/1.8'),'retry shows real photographic units from the metadata response');
+                await wait(()=>image.getBoundingClientRect().bottom<=document.querySelector('.photo-bar').getBoundingClientRect().top+1);
+                assert(document.querySelector('.photo-bar').getBoundingClientRect().bottom<=innerHeight,'expanded shooting information keeps the image and controls inside the window');
+                const source=image.getAttribute('src');document.getElementById('desktop-preview-button').click();
+                const desktop=document.getElementById('desktop-preview'),stage=document.getElementById('desktop-stage'),wallpaper=document.getElementById('desktop-wallpaper');
+                assert(desktop.open && wallpaper.getAttribute('src')===source && preview.open,'desktop simulation reuses the current preview and keeps the photo dialog intact');
+                document.querySelector('[name=preview-system][value=macos]').click();
+                assert(stage.dataset.system==='macos' && getComputedStyle(stage.querySelector('.sim-menu')).display==='flex','macOS simulation shows its own menu bar and floating Dock');
+                document.querySelector('[name=preview-system][value=windows]').click();
+                assert(stage.dataset.system==='windows' && getComputedStyle(stage.querySelector('.sim-menu')).display==='none','Windows 11 simulation uses a distinct centered taskbar without the macOS menu');
+                document.querySelector('[name=preview-fit][value=contain]').click();
+                const stageRect=stage.getBoundingClientRect();
+                assert(getComputedStyle(wallpaper).objectFit==='contain' && Math.abs(stageRect.width/stageRect.height-screen.width/screen.height)<.015,'desktop simulation preserves its actual display ratio within the available width and height and supports fit without cropping');
+                const screenWidth=Object.getOwnPropertyDescriptor(screen,'width'),screenHeight=Object.getOwnPropertyDescriptor(screen,'height');
+                try {
+                    Object.defineProperty(screen,'width',{configurable:true,value:1080});Object.defineProperty(screen,'height',{configurable:true,value:1920});window.dispatchEvent(new Event('resize'));
+                    const portrait=stage.getBoundingClientRect(),area=stage.parentElement.getBoundingClientRect();
+                    assert(Math.abs(portrait.width/portrait.height-1080/1920)<.015 && portrait.height<=area.height+1 && portrait.width<=area.width+1,'portrait monitor simulation preserves the real aspect ratio and stays within both available dimensions');
+                } finally {if(screenWidth)Object.defineProperty(screen,'width',screenWidth);else delete screen.width;if(screenHeight)Object.defineProperty(screen,'height',screenHeight);else delete screen.height;window.dispatchEvent(new Event('resize'));}
+                document.getElementById('close-desktop-preview').click();await new Promise(resolve=>setTimeout(resolve,30));
+                assert(!desktop.open && !wallpaper.hasAttribute('src') && preview.open,'closing the simulation releases its image source and returns to photo details');
+                const decode=image.decode;let finishDecode;
+                image.decode=()=>new Promise(resolve=>{finishDecode=resolve;});
+                document.getElementById('next').click();await wait(()=>typeof finishDecode==='function');
+                document.getElementById('desktop-preview-button').click();
+                assert(document.getElementById('desktop-preview-button').disabled && !desktop.open,'desktop simulation cannot expose the previous image while the next photo is still decoding');
+                image.decode=decode;finishDecode();await wait(()=>!document.getElementById('desktop-preview-button').disabled);
+                window.desktop.photoInfo=async()=>{calls++;return {};};info.querySelector('summary').click();await wait(()=>info.textContent.includes('摄影师未公开'));
+                assert(!info.querySelector('dd'),'missing shooting data stays empty rather than displaying invented parameters');
+                let finishInfo;window.desktop.photoInfo=()=>new Promise(resolve=>{finishInfo=resolve;});
+                document.getElementById('prev').click();await wait(()=>document.getElementById('photo-title').textContent===title.trim());
+                info.querySelector('summary').click();await wait(()=>typeof finishInfo==='function');
+                document.getElementById('next').click();await wait(()=>document.getElementById('photo-title').textContent==='Second photo');
+                finishInfo({camera:'Stale camera'});await new Promise(resolve=>setTimeout(resolve,30));
+                assert(!info.textContent.includes('Stale camera') && !info.open,'late metadata from a previous photo never replaces the current photo information');
+                document.getElementById('next').click();await wait(()=>document.getElementById('photo-title').textContent==='local-file.jpg');
+                assert(info.classList.contains('hidden') && document.getElementById('credit-label').textContent==='文件夹' && document.getElementById('source').classList.contains('hidden'),'local files show their folder without claiming a photographer or supporting online EXIF');
+                document.getElementById('close-preview').click();await wait(()=>!preview.open);
+                for(const id of ['local-shooting','bad/id']){let rejected=false;try{await window.__TAURI_INTERNALS__.invoke('desktop',{operation:'photo-info',args:[id]});}catch{rejected=true;}assert(rejected,'native shooting metadata rejects unsupported or invalid id '+id+' before requesting the API');}
+            } finally {window.desktop.list=oldList;window.desktop.photoInfo=oldInfo;dataSaver.checked=oldSaver;dataSaver.dispatchEvent(new Event('change'));}
         }
         if (window.__WBSPLASH_VERIFY_UPDATE__) {
             const result = await window.__TAURI_INTERNALS__.invoke('desktop', {operation:'smoke-verify-update', args:[]});

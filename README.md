@@ -36,7 +36,7 @@ WBSplash 是一款桌面照片与壁纸应用。默认 **960 × 680** 的小窗�
 
 ## 下载与安装
 
-前往 **[Releases](https://github.com/woofww/WBSplash-Updates/releases/latest)** 下载已发布版本。[0.4.2](https://github.com/woofww/WBSplash-Updates/releases/tag/v0.4.2) 的 Windows、macOS 构建及发布均已通过；安装包与更新清单已验证可公开下载。
+前往 **[Releases](https://github.com/woofww/WBSplash-Updates/releases/latest)** 下载已发布版本；Windows 与 macOS 安装包及签名更新清单在双平台构建与校验完成后统一发布。
 
 | 系统 | 安装包 | 安装方式 |
 | --- | --- | --- |
@@ -70,6 +70,12 @@ Windows 依赖 WebView2 Runtime，缺失时由安装程序引导安装。当前�
 ![Windows 0.4.2 专属更新卡片：先看见，自然清晰](Doc/images/windows-release-042.jpg)
 
 ## 功能亮点
+
+### 看风景，也看创作
+
+0.5.0 重新整理了作品标题、摄影师与原始尺寸。在详情中展开“拍摄信息”，可参考摄影师公开的相机、焦距、光圈、快门、ISO 与地点。信息按需读取，缺失字段不补造，失败可原位重试；本地照片暂不解析 EXIF。
+
+“桌面预览”复用已加载的照片，按当前显示器比例模拟 Windows 11 任务栏或 macOS 菜单栏与悬浮 Dock，支持填充和适应。系统元素是示意，不读取真实桌面图标，也不会修改桌面。设置内可查看摄影主题更新页、版本记录与待讨论的路线图。详见[照片详情与路线图](Doc/照片详情与路线图.md)。
 
 ### 按颜色，发现风景
 
