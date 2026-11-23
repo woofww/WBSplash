@@ -36,7 +36,7 @@ WBSplash 是一款桌面照片与壁纸应用。默认 **960 × 680** 的小窗�
 
 ## 下载与安装
 
-前往 **[Releases](https://github.com/woofww/WBSplash-Updates/releases/latest)** 下载已发布版本。[0.4.1](https://github.com/woofww/WBSplash-Updates/releases/tag/v0.4.1) 的 Windows、macOS 构建及发布均已通过；安装包与更新清单已验证可公开下载。
+前往 **[Releases](https://github.com/woofww/WBSplash-Updates/releases/latest)** 下载已发布版本。[0.4.2](https://github.com/woofww/WBSplash-Updates/releases/tag/v0.4.2) 的 Windows、macOS 构建及发布均已通过；安装包与更新清单已验证可公开下载。
 
 | 系统 | 安装包 | 安装方式 |
 | --- | --- | --- |
