@@ -8,14 +8,15 @@ export function mountWhatsNew(version: string) {
     let pending = true;
     try { pending = localStorage.getItem(seenKey) !== version; } catch {}
     const preferences = document.getElementById('preferences') as HTMLDialogElement;
-    mountRoadmap(preferences);
-    preferences.insertAdjacentHTML('beforeend', '<button id="view-release" class="text release-link">查看本次更新</button>');
+    preferences.insertAdjacentHTML('beforeend','<div class="update-links" role="group" aria-label="版本与计划"><button id="view-release" class="update-link"><span><strong>查看本次更新</strong><small id="current-release-label"></small></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button></div>');
+    document.getElementById('current-release-label')!.textContent=`版本 ${version} 的新变化`;
+    mountRoadmap(preferences.querySelector<HTMLElement>('.update-links')!);
     const landscape = '<svg viewBox="0 0 180 100" fill="none"><circle cx="137" cy="26" r="10"/><path d="m0 100 53-65 43 47 31-33 53 51Z"/><path d="M0 84c40-12 70 22 110 5s50-18 70-7v18H0Z"/></svg>';
     document.getElementById('app')!.insertAdjacentHTML('beforeend', `<dialog id="whats-new" class="sheet release-sheet" aria-labelledby="release-title" aria-describedby="release-intro">
       <div class="release-top"><span class="release-label">WBSplash · 本次更新</span><button id="close-release" class="icon" aria-label="关闭更新说明">×</button></div>
-      <div class="release-art release-photo-art" aria-hidden="true"><div class="release-window release-photo-window">${landscape}<span class="release-viewfinder"></span></div><div class="release-photo-note"><span>照片手记</span><b>看风景，也看创作。</b><span>作品 · 摄影师 · 拍摄信息</span></div></div>
-      <span id="release-version" class="release-version"></span><h2 id="release-title"></h2><p id="release-intro">画面之外，还有摄影的故事。</p><ul id="release-highlights" class="release-highlights"></ul>
-      <div class="release-bottom"><span>留意风景，也留意细节。</span><div class="release-actions"><button id="release-preview" class="quiet">看看照片详情</button><button id="start-release" class="primary">开始体验</button></div></div></dialog>`);
+      <div class="release-art release-photo-art" aria-hidden="true"><div class="release-window release-photo-window">${landscape}<span class="release-heart">♥</span></div><div class="release-photo-note"><span>风景收藏</span><b>喜欢的，留在这里。</b><span>收藏 · 回看 · 发现</span></div></div>
+      <span id="release-version" class="release-version"></span><h2 id="release-title"></h2><p id="release-intro">遇见喜欢的照片，随时回来看看。</p><ul id="release-highlights" class="release-highlights"></ul>
+      <div class="release-bottom"><span>把喜欢的风景留给自己。</span><div class="release-actions"><button id="release-preview" class="quiet">看看照片详情</button><button id="start-release" class="primary">开始体验</button></div></div></dialog>`);
     const dialog = document.getElementById('whats-new') as HTMLDialogElement;
     document.getElementById('release-title')!.textContent = releaseNotes.split(/\r?\n/)[0].split('｜')[1]?.trim() || '本次更新';
     document.getElementById('release-version')!.textContent = `版本 ${version}`;

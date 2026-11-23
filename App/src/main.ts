@@ -5,6 +5,7 @@ import './hover-preview.css';
 import './discovery.css';
 import './appearance.css';
 import './photo-details.css';
+import './favorites.css';
 import './desktop';
 import { mountLazyImages } from './lazy-images';
 import { renderGallery } from './gallery';
@@ -15,102 +16,14 @@ import { mountLightDismiss } from './light-dismiss';
 import { networkNotice } from './network-notice';
 import { mountScrollLoading } from './scroll-loading';
 import { displayImage } from './display-image';
-import { imageMorph, previewFrame } from './motion';
-import { mountPhotoDetails } from './photo-details';
-import { mountPhotoInfo, type PhotoInfo } from './photo-info';
-import { mountDesktopPreview } from './desktop-preview';
+import { heart } from './favorites';
+import { mountFavoriteControls } from './favorite-controls';
+import { mountDiscoveryFeedback } from './ui-motion';
 import { mountUpdater } from './updater';
 import { mountAppearance, type AppearancePreferences, type SystemTheme } from './appearance';
 import appIcon from '../assets/icon.svg?url';
-type Photo = {
-    id: string;
-    title: string;
-    author: string;
-    authorUrl?: string;
-    sourceUrl?: string;
-    thumb: string;
-    preview: string;
-    width: number;
-    height: number;
-    color: string;
-    local: boolean;
-};
-type Group = {
-    kind: 'topic' | 'collection';
-    id: string;
-    title: string;
-};
-type Topic = {
-    id: string;
-    title: string;
-    count: number;
-    cover?: string;
-};
-type Connection = {
-    configured: boolean;
-    canStore: boolean;
-};
-declare global {
-    interface Window {
-        desktop: {
-            connection(): Promise<Connection>;
-            photoInfo(id: string): Promise<PhotoInfo>;
-            setKey(key: string): Promise<boolean>;
-            clearKey(): Promise<boolean>;
-            list(query: string, page: number, refresh: boolean, filters?:SearchFilters): Promise<{
-                photos: Photo[];
-                hasMore: boolean;
-                cached: boolean;
-            }>;
-            importLocal(): Promise<Photo[]>;
-            openDirectory(): Promise<{
-                name: string;
-                photos: Photo[];
-                truncated: boolean;
-            } | null>;
-            localLibrary(): Promise<{
-                photos: Photo[];
-                directories: string[];
-                missing: number;
-            }>;
-            localPreview(id: string): Promise<string>;
-            openSavedFolder(): Promise<void>;
-            wallpaper(id: string): Promise<void>;
-            windowControl(action: 'minimize' | 'maximize' | 'close' | 'drag'): Promise<boolean>;
-            updateVersion(): Promise<string>;
-            checkUpdate(): Promise<{ available: boolean; version: string; notes?: string }>;
-            installUpdate(): Promise<void>;
-            onUpdateProgress(callback: (progress: {received?: number; total?: number; stage?: string}) => void): () => void;
-            save(id: string, saveAs?: boolean): Promise<{
-                canceled: boolean;
-                bytes?: number;
-                folder?: boolean;
-            }>;
-            theme(): Promise<SystemTheme>;
-            setAppearance(value: AppearancePreferences): Promise<SystemTheme>;
-            onTheme(callback: (theme: SystemTheme) => void): () => void; onCommand(callback: (command: string) => void): () => void;
-            topics(page: number): Promise<Topic[]>;
-            groupPhotos(kind: string, id: string, page: number): Promise<{
-                photos: Photo[];
-                hasMore: boolean;
-                cached: boolean;
-            }>;
-            collections(): Promise<Topic[]>;
-            importCollection(value: string): Promise<Topic>;
-            collectionCover(id:string): Promise<string>;
-            cacheStats(): Promise<{
-                images: number;
-                metadata: number;
-            }>;
-            clearCache(): Promise<{
-                freed: number;
-                remaining: number;
-                failed: number;
-            }>;
-            openLink(url: string): Promise<void>;
-        };
-    }
-}
+import type { Photo,Group,Topic,Connection } from './types';
+import { mountPhotoPreview } from './photo-preview';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 mountLightDismiss();
 const escape = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
@@ -127,7 +40,7 @@ const api = window.desktop;
 const toolbar = document.querySelector<HTMLElement>('.toolbar')!;
 document.querySelector('.tools')!.insertAdjacentHTML('afterbegin', `<button id="open-search" class="icon" title="搜索照片" aria-label="搜索照片" aria-expanded="false">${icon('search')}</button>`);
 let searchOpen = false;
-$('open-search').onclick = () => { const expand = section === 'local' || !searchOpen; if (section !== 'online') switchSection('online'); searchOpen = expand; paint(); $('open-search').setAttribute('aria-expanded', String(searchOpen)); if (searchOpen) $('query').focus(); };
+$('open-search').onclick = () => { const expand = section !== 'online' || !searchOpen; if (section !== 'online') switchSection('online'); searchOpen = expand; paint(); $('open-search').setAttribute('aria-expanded', String(searchOpen)); if (searchOpen) $('query').focus(); };
 toolbar.insertAdjacentHTML('beforeend', '<div class="window-controls"><button id="window-minimize" aria-label="最小化" title="最小化"><svg viewBox="0 0 16 16"><path d="M3 8h10"/></svg></button><button id="window-maximize" aria-label="最大化或还原" title="最大化或还原"><svg viewBox="0 0 16 16"><rect x="3.5" y="3.5" width="9" height="9"/></svg></button><button id="window-close" aria-label="关闭窗口" title="关闭"><svg viewBox="0 0 16 16"><path d="m3 3 10 10M13 3 3 13"/></svg></button></div>');
 for (const action of ['minimize', 'maximize', 'close'] as const) $('window-' + action).onclick = () => { void api.windowControl(action).catch(e => status(errorText(e), true)); };
 toolbar.onmousedown = event => { if (event.button === 0 && event.detail === 1 && ['windows', 'macos'].includes(document.documentElement.dataset.platform || '') && !(event.target as HTMLElement).closest('button,input,nav')) void api.windowControl('drag').catch(console.error); };
@@ -149,20 +62,33 @@ $('save-status').insertAdjacentHTML('afterend', '<button id="open-saved-folder" 
 $('preview-status').insertAdjacentHTML('afterend', '<button id="retry-preview" class="quiet preview-retry hidden">重新加载照片</button>');
 let activeGroup: Group | null = null;
 let searchFilters:SearchFilters={color:'',orientation:'landscape'}, discoveryTitle='';
-let section: 'online' | 'local' = 'online', onlinePhotos: Photo[] = [], localPhotos: Photo[] = [], page = 1, hasMore = false, query = '', requestId = 0, loading = false, selected = -1, origin: HTMLElement | null = null, openingRect: DOMRect | undefined, transition: Animation | undefined, closing = false, previewToken = 0, saving = false;
+let section: 'online' | 'local' | 'favorites' = 'online', onlinePhotos: Photo[] = [], localPhotos: Photo[] = [], favoritePhotos:Photo[]=[], page = 1, hasMore = false, query = '', requestId = 0, loading = false;
 type ViewState = { photos: Photo[]; page: number; hasMore: boolean; query: string; input: string; searchOpen: boolean; y: number; filters:SearchFilters; discoveryTitle:string };
 const views = new Map<string, ViewState>();
-const viewKey = () => section === 'local' ? 'local' : activeGroup ? `${activeGroup.kind}:${activeGroup.id}` : discoveryTitle ? 'discover' : 'online';
+const viewKey = () => section !== 'online' ? section : activeGroup ? `${activeGroup.kind}:${activeGroup.id}` : discoveryTitle ? 'discover' : 'online';
 function rememberView() {
     const key = viewKey();
     views.delete(key);
     views.set(key, { photos: onlinePhotos, page, hasMore, query, input: $<HTMLInputElement>('query').value, searchOpen, y: scrollY, filters:{...searchFilters}, discoveryTitle });
     if (views.size > 8) {
-        const oldestGroup = [...views.keys()].find(id => id !== 'online' && id !== 'local' && id !== key);
+        const oldestGroup = [...views.keys()].find(id => id !== 'online' && id !== 'local' && id !== 'favorites' && id !== key);
         if (oldestGroup) views.delete(oldestGroup);
     }
 }
-const photos = () => section === 'online' ? onlinePhotos : localPhotos;
+const photos = () => section === 'online' ? onlinePhotos : section==='local'?localPhotos:favoritePhotos;
+const favoriteControls=mountFavoriteControls({api,currentPhoto:()=>preview.photo,isPreviewOpen:()=>preview.isOpen,status,
+    onChanged:()=>{if(section==='favorites'&&!preview.isOpen){favoritePhotos=favoritePhotos.filter(photo=>favorites.has(photo.id));paint();}}});
+const favorites=favoriteControls.store;
+let favoriteGeneration=0,favoritesError='';
+async function restoreFavorites(){
+    const generation=++favoriteGeneration;const token=requestId;loading=true;favoritesError='';paint();status('正在读取收藏…');
+    try {await favorites.refresh();const result=await api.favorites();await favorites.refresh();if(generation!==favoriteGeneration)return;favoritePhotos=result.filter(p=>favorites.has(p.id));
+        if(section==='favorites'&&token===requestId)status(favoritePhotos.some(p=>p.missing)?'部分本地照片不可用，可重新定位；收藏记录已保留。':'收藏仅保存在本机，最多500张，不自动下载原图。');
+    }catch(e){if(generation===favoriteGeneration&&section==='favorites'&&token===requestId){favoritesError=errorText(e);status(favoritesError,true);}}
+    finally{if(generation===favoriteGeneration&&section==='favorites'&&token===requestId){loading=false;paint();}}
+}
+$('favorites').onclick=()=>{rememberView();requestId++;section='favorites';activeGroup=null;loading=false;paint();window.scrollTo({top:views.get('favorites')?.y||0,behavior:'instant'});void restoreFavorites();};
+$('empty').addEventListener('click',event=>{if((event.target as HTMLElement).closest('#retry-favorites'))void restoreFavorites();});
 const errorText = (e: unknown) => String(e instanceof Error ? e.message : e);
 const bytes = (n: number) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`;
 function status(text: string, error = false) { $('status').textContent = text; $('status').className = error ? 'error' : ''; }
@@ -177,16 +103,19 @@ function paint(_append = false) {
     $('group-title').textContent = activeGroup?.title || discoveryTitle;
     $('clear-discovery')?.classList.toggle('hidden',section!=='online'||!!activeGroup||!discoveryTitle);
     $('local').classList.toggle('selected', section === 'local');
-    $('search').classList.toggle('hidden', section === 'local' || !searchOpen);
+    $('favorites').classList.toggle('selected', section === 'favorites');
+    $('search').classList.toggle('hidden', section !== 'online' || !searchOpen);
     $('open-search').setAttribute('aria-expanded', String(section === 'online' && searchOpen));
-    $('local-commands').classList.toggle('hidden', section === 'online');
-    $('more').classList.toggle('hidden', section === 'local' || !hasMore);
+    $('local-commands').classList.toggle('hidden', section !== 'local');
+    $('more').classList.toggle('hidden', section !== 'online' || !hasMore);
     $<HTMLButtonElement>('more').disabled = loading;
     $('count').textContent = list.length ? `${list.length} 张作品` : '';
-    const cards = list.map((p, i) => ({key:p.id, html:`<article><button class="photo" data-index="${i}" aria-label="预览 ${escape(p.title)}" style="background:${p.color}"><img data-src="${escape(p.local ? p.thumb : displayImage(p.thumb, false, saveData))}" data-alt="${escape(p.title)}" alt="" loading="eager" decoding="async"><span class="view-hint">查看照片</span></button><div class="caption"><span title="${escape(p.title)}">${escape(p.title)}</span><span>${credit(p, i)}</span></div></article>`}));
+    const cards = list.map((p, i) => ({key:p.id, html:`<article>${p.missing?`<div class="favorite-missing"><p>${escape(p.title)}<br>源文件已移动或无法读取</p><button class="text" data-relocate="${escape(p.id)}">重新定位</button></div>`:`<button class="photo" data-index="${i}" aria-label="预览 ${escape(p.title)}" style="background:${p.color}"><img data-src="${escape(p.local ? p.thumb : displayImage(p.thumb, false, saveData))}" data-alt="${escape(p.title)}" alt="" loading="eager" decoding="async"><span class="view-hint">查看照片</span></button>`}<button class="favorite-toggle" data-favorite-id="${escape(p.id)}" aria-label="收藏照片" aria-pressed="false">${heart}</button><div class="caption"><span title="${escape(p.title)}">${escape(p.title)}</span><span>${credit(p, i)}</span></div></article>`}));
     renderGallery($('grid'), cards);
-    $('empty').classList.toggle('hidden', list.length > 0 || loading);
-    $('empty').innerHTML = section === 'local' ? '<h2>你的照片，也值得好好看。</h2><p>打开一个图片文件夹，包含子目录；也可单独添加文件。</p>' : '<h2>下一片风景，等你发现。</h2><p>配置连接后开始浏览，也可以先添加本地照片。</p>';
+    for(const button of $('grid').querySelectorAll<HTMLButtonElement>('.photo'))button.disabled=section==='favorites'&&loading;
+    favoriteControls.refreshButtons();
+    $('empty').classList.toggle('hidden', (list.length > 0 && !(section==='favorites'&&favoritesError)) || loading);
+    $('empty').innerHTML = section === 'favorites' ? favoritesError?'<h2>暂时无法读取收藏</h2><p>原收藏记录未改动，请重试。</p><button id="retry-favorites" class="quiet favorites-retry">重试读取</button>':'<h2>把喜欢的风景，留在这里。</h2><p>点击照片上的爱心即可收藏，取消收藏不会删除照片。</p>' : section === 'local' ? '<h2>你的照片，也值得好好看。</h2><p>打开一个图片文件夹，包含子目录；也可单独添加文件。</p>' : '<h2>下一片风景，等你发现。</h2><p>配置连接后开始浏览，也可以先添加本地照片。</p>';
     if (imageLoader) imageLoader.observe(); else imageLoader = mountLazyImages($('grid'));
     queueMicrotask(() => scrollLoading.check());
 }
@@ -291,7 +220,10 @@ catch (e) {
 finally {
     localControls(false);
 } };
-$('grid').onclick = e => { const author = (e.target as HTMLElement).closest<HTMLElement>('[data-author],[data-source]'); if (author) {
+$('grid').onclick = e => {
+const favorite=(e.target as HTMLElement).closest<HTMLElement>('[data-favorite-id]');if(favorite){const photo=photos().find(p=>p.id===favorite.dataset.favoriteId);if(photo)void favoriteControls.toggle(photo,e.detail!==0);return;}
+const relocate=(e.target as HTMLElement).closest<HTMLButtonElement>('[data-relocate]');if(relocate){relocate.disabled=true;void api.relocateFavorite(relocate.dataset.relocate!).then(changed=>{if(changed&&section==='favorites')return restoreFavorites();}).catch(e=>status(errorText(e),true)).finally(()=>{relocate.disabled=false;});return;}
+const author = (e.target as HTMLElement).closest<HTMLElement>('[data-author],[data-source]'); if (author) {
     const p = photos()[Number(author.dataset.author ?? author.dataset.source)];
     const url = author.dataset.author !== undefined ? p?.authorUrl : p?.sourceUrl;
     if (url)
@@ -300,248 +232,12 @@ $('grid').onclick = e => { const author = (e.target as HTMLElement).closest<HTML
 } const target = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-index]'); if (target) {
     const image = target.querySelector<HTMLImageElement>('img');
     if (image?.dataset.imageState === 'failed') { imageLoader?.retry(image); return; }
-    void openPhoto(Number(target.dataset.index), target);
+    void preview.open(Number(target.dataset.index), target);
 } };
-const modal = $<HTMLDialogElement>('preview'), large = $<HTMLImageElement>('large');
-const updatePhotoDetails = mountPhotoDetails(document.querySelector('.photo-caption')!);
-document.querySelector('.photo-feedback')!.insertAdjacentHTML('beforebegin','<details id="photo-info" class="photo-info"><summary>拍摄信息<span id="photo-info-summary">相机与曝光参数</span></summary><div id="photo-info-body" class="photo-info-body"></div></details>');
-const updatePhotoInfo = mountPhotoInfo($<HTMLDetailsElement>('photo-info'),id => api.photoInfo(id),refreshCaptionLayout);
-mountDesktopPreview(()=> modal.open && !closing && selected>=0 && Number(large.style.opacity)>0 && large.getAttribute('src') ? {src:large.currentSrc || large.src,title:photos()[selected].title} : undefined);
-$('save').insertAdjacentHTML('beforebegin', '<button id="load-detail" class="quiet">加载高清</button>');
-document.querySelector('.photo-feedback')!.insertAdjacentHTML('beforeend','<p id="detail-status" class="detail-status" role="status" aria-live="polite"></p>');
-let detailLoading: HTMLImageElement | undefined;
-let detailWidth = 0, detailResizeTimer: ReturnType<typeof setTimeout> | undefined;
-function cancelDetail() { clearTimeout(detailResizeTimer); detailWidth = 0; detailLoading?.removeAttribute('src'); detailLoading = undefined; }
-async function loadDetail(upgrade = false) {
-    const button = $<HTMLButtonElement>('load-detail');
-    if (!modal.open || closing || detailLoading || (button.disabled && !upgrade) || selected < 0) return;
-    const p = photos()[selected];
-    if (upgrade && (p.local || saveData || Number(large.style.opacity) <= 0)) return;
-    const width = frame(p.width / p.height || 1.5).width * Math.min(devicePixelRatio || 1, 2);
-    if (upgrade && width <= detailWidth) return;
-    const token = previewToken, next = new Image();
-    let completed = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-        const remote = p.local ? undefined : displayImage(p.preview, true, saveData, width);
-        if (upgrade && remote === large.src) return;
-        detailLoading = next;
-        button.disabled = true; button.textContent = '正在变清晰…'; $('detail-status').textContent = '正在优化清晰度…';
-        const src = remote ?? await api.localPreview(p.id);
-        if (token !== previewToken || !modal.open) return;
-        next.decoding = 'async'; next.src = src;
-        await Promise.race([next.decode(), new Promise<never>((_, reject) => { timer = setTimeout(() => reject(Error('timeout')),25000); })]);
-        if (timer) clearTimeout(timer);
-        // Replace pixels after motion settles; keep the thumbnail visible throughout loading.
-        while (token === previewToken && modal.open && (dragY !== undefined || transition?.playState === 'running')) {
-            if (transition?.playState === 'running') await transition.finished.catch(() => {});
-            else await new Promise(requestAnimationFrame);
-        }
-        if (token !== previewToken || !modal.open) return;
-        large.onload = large.onerror = null;
-        large.src = next.src;
-        const ratio = next.naturalWidth / next.naturalHeight;
-        large.dataset.previewQuality = 'detail';
-        button.textContent = '高清已载入'; button.classList.add('hidden'); $('detail-status').textContent = '';
-        fit(ratio);
-        detailWidth = width; completed = true;
-    } catch {
-        if (token === previewToken && modal.open) {
-            button.disabled = false; button.textContent = '重试高清'; button.classList.remove('hidden');
-            $('detail-status').textContent = '清晰预览暂未载入，当前照片仍可浏览。';
-        }
-    } finally {
-        if (timer) clearTimeout(timer);
-        if (detailLoading === next) detailLoading = undefined;
-        if (token !== previewToken || large.dataset.previewQuality !== 'detail') next.removeAttribute('src');
-        if (completed && token === previewToken) void loadDetail(true);
-    }
-}
-$('load-detail').onclick = () => void loadDetail();
-function frame(ratio = large.naturalWidth / large.naturalHeight || 1.5) { return previewFrame(innerWidth, document.querySelector('.photo-bar')!.getBoundingClientRect().top, ratio); }
-function fit(ratio?: number) { const f = frame(ratio); Object.assign(large.style, { width: f.width + 'px', height: f.height + 'px', left: f.left + 'px', top: f.top + 'px' }); }
-function refreshCaptionLayout() {
-    if (!modal.open || closing || Number(large.style.opacity) <= 0) return;
-    const token = previewToken, motion = transition;
-    if (motion?.playState === 'running') { void motion.finished.then(() => { if (token === previewToken) refreshCaptionLayout(); }).catch(() => {}); }
-    else if (dragY === undefined) fit();
-}
-function previewPose() {
-    const style = getComputedStyle(large);
-    return {transform:style.transform,clipPath:style.clipPath === 'none' ? 'inset(0% 0%)' : style.clipPath,opacity:style.opacity};
-}
-async function animate(reverse = false) {
-    if (document.documentElement.dataset.motion === 'reduced' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const f = frame(), current = previewPose();
-    const rect = origin?.isConnected ? origin.getBoundingClientRect() : reverse ? undefined : openingRect;
-    const visible = rect && rect.width > 0 && rect.height > 0 && rect.right > 0 && rect.left < innerWidth && rect.bottom > toolbar.getBoundingClientRect().bottom && rect.top < innerHeight;
-    const full = {transform:'none',clipPath:'inset(0% 0%)',opacity:'1'};
-    const tiny = visible ? {...imageMorph(rect, f),opacity:'1'} : {...(reverse ? current : full),opacity:'0'};
-    transition?.cancel();
-    large.style.transformOrigin = '0 0';
-    const animation = large.animate(reverse ? [current, tiny] : [tiny, full], {
-        duration: reverse ? 200 : 280,
-        easing: getComputedStyle(document.documentElement).getPropertyValue('--ease-out').trim(), fill: 'forwards'
-    });
-    transition = animation;
-    await animation.finished.catch(() => {});
-    if (!reverse && transition === animation) { animation.cancel(); transition = undefined; large.style.transform = ''; large.style.clipPath = ''; }
-}
-async function openPhoto(index: number, button?: HTMLElement) {
-    closeHoverPreview();
-    if (closing || index < 0 || index >= photos().length)
-        return;
-    finishDrag();
-    const token = ++previewToken;
-    cancelDetail();
-    const first = !modal.open;
-    selected = index;
-    origin = button || document.querySelector<HTMLElement>(`[data-index="${index}"]`);
-    openingRect = origin?.getBoundingClientRect();
-    transition?.cancel();
-    large.style.opacity = '0';
-    $<HTMLButtonElement>('desktop-preview-button').disabled=true;
-    large.style.transform = '';
-    large.style.clipPath = ''; large.style.transformOrigin = '0 0';
-    $('preview-status').textContent = '正在加载照片…';
-    $('save-status').textContent = '';
-    $('open-saved-folder').classList.add('hidden');
-    $('retry-preview').classList.add('hidden');
-    $<HTMLButtonElement>('load-detail').disabled = true;
-    $('load-detail').textContent = '加载高清'; $('detail-status').textContent = '';
-    $('load-detail').classList.toggle('hidden', photos()[index].local || !saveData);
-    large.dataset.previewQuality = 'thumbnail';
-    const p = photos()[index];
-    updatePhotoDetails(p);
-    updatePhotoInfo(p.id,p.local);
-    $('position').textContent = `${index + 1} / ${photos().length}`;
-    ($('prev') as HTMLButtonElement).disabled = index === 0;
-    ($('next') as HTMLButtonElement).disabled = index === photos().length - 1;
-    large.alt = p.title;
-    if (first) {
-        delete modal.dataset.closing;
-        modal.showModal();
-    }
-    try {
-        const thumb = origin?.querySelector<HTMLImageElement>('img');
-        const src = thumb?.dataset.imageState === 'loaded' ? thumb.currentSrc || thumb.src : p.local ? p.thumb : displayImage(p.thumb, false, saveData);
-        if (token !== previewToken || !modal.open)
-            return;
-        large.onload = async () => {
-            try { await large.decode(); } catch { if (token === previewToken) large.onerror?.(new Event('error')); return; }
-            if (token !== previewToken || !modal.open) return;
-            fit(); large.style.opacity = '1'; $('preview-status').textContent = '';
-            $<HTMLButtonElement>('desktop-preview-button').disabled=false;
-            large.onload = large.onerror = null;
-            $<HTMLButtonElement>('load-detail').disabled = false;
-            $('retry-preview').classList.add('hidden');
-            if (first) void animate();
-            if (p.local || !saveData) void loadDetail();
-        };
-        large.onerror = () => { if (token === previewToken) {
-            $('preview-status').textContent = '照片加载失败，请检查网络后重新打开。';
-            $('retry-preview').classList.remove('hidden');
-        } };
-        large.src = src;
-    }
-    catch (e) {
-        if (token === previewToken) {
-            $('preview-status').textContent = errorText(e);
-            $('retry-preview').classList.remove('hidden');
-        }
-    }
-}
-async function closePhoto() { if (closing || !modal.open)
-    return; closing = true; modal.dataset.closing = 'true'; finishDrag(); previewToken++; cancelDetail(); if (!origin?.isConnected) origin = document.querySelector<HTMLElement>(`[data-index="${selected}"]`); if (Number(large.style.opacity) > 0)
-    await animate(true); transition?.cancel(); modal.close(); large.removeAttribute('src'); selected = -1; closing = false;
-    delete modal.dataset.closing;
-    if (origin?.isConnected) { const rect = origin.getBoundingClientRect(); if (rect.top < toolbar.getBoundingClientRect().bottom || rect.bottom > innerHeight) origin.scrollIntoView({block:'center',behavior:'instant'}); origin.focus({ preventScroll: true }); }
-}
-$('retry-preview').onclick = () => void openPhoto(selected);
-$('close-preview').onclick = () => void closePhoto();
-modal.addEventListener('close', () => scrollLoading.check());
-modal.oncancel = e => { e.preventDefault(); void closePhoto(); };
-modal.onkeydown = e => { if (e.key === 'ArrowLeft' && !saving)
-    void openPhoto(selected - 1); if (e.key === 'ArrowRight' && !saving)
-    void openPhoto(selected + 1); };
-$('prev').onclick = () => void openPhoto(selected - 1);
-$('next').onclick = () => void openPhoto(selected + 1);
-$('author').onclick = () => { const p = photos()[selected]; if (p?.authorUrl)
-    void api.openLink(p.authorUrl).catch(e => { $('save-status').textContent = errorText(e); }); };
-$('source').onclick = () => { const p = photos()[selected]; if (p?.sourceUrl)
-    void api.openLink(p.sourceUrl).catch(e => { $('save-status').textContent = errorText(e); }); };
-async function savePhoto(saveAs = false) { if (saving || selected < 0)
-    return; saving = true; const id = photos()[selected].id; const btn = $('save') as HTMLButtonElement; btn.disabled = true; $('open-saved-folder').classList.add('hidden'); $('save-status').textContent = saveAs ? '请选择保存位置…' : '正在保存到 图片 / WBSplash…'; try {
-    const result = await api.save(id, saveAs);
-    if (modal.open && photos()[selected]?.id === id) {
-        $('save-status').textContent = result.canceled ? '已取消保存' : `已保存${result.folder ? '到 图片 / WBSplash' : '原图'}（${bytes(result.bytes || 0)}）`;
-        $('open-saved-folder').classList.toggle('hidden', result.canceled);
-    }
-}
-catch (e) {
-    if (modal.open && photos()[selected]?.id === id) {
-        $('save-status').textContent = errorText(e);
-        showNetworkFailure(errorText(e), () => { if (photos()[selected]?.id === id) void savePhoto(saveAs); });
-    } else status('上一张照片保存失败：' + errorText(e), true);
-}
-finally {
-    saving = false;
-    btn.disabled = false;
-} }
-$('save').onclick = () => void savePhoto();
-$('save-as').onclick = () => void savePhoto(true);
-$('open-saved-folder').onclick = async () => { const button = $<HTMLButtonElement>('open-saved-folder'); button.disabled = true; try { await api.openSavedFolder(); } catch (e) { $('save-status').textContent = errorText(e); } finally { button.disabled = false; } };
-$('wallpaper').onclick = async () => {
-    if (saving || selected < 0) return;
-    saving = true;
-    const id = photos()[selected].id, button = $<HTMLButtonElement>('wallpaper');
-    button.disabled = true;
-    $('open-saved-folder').classList.add('hidden');
-    $('save-status').textContent = '正在准备原图并设置桌面壁纸…';
-    try { await api.wallpaper(id); if (modal.open) $('save-status').textContent = '已设为桌面壁纸，原图保留在 图片 / WBSplash。'; }
-    catch (e) { $('save-status').textContent = errorText(e); showNetworkFailure(errorText(e), () => { if (photos()[selected]?.id === id) button.click(); }); }
-    finally { saving = false; button.disabled = false; }
-};
-let dragY: number | undefined, dragPointer: number | undefined, dragFrame: number | undefined;
-let dragOffset = 0, dragBase = 'none';
-function paintDrag() {
-    large.style.transform = `translateY(${dragOffset * .65}px)${dragBase === 'none' ? '' : ' ' + dragBase}`;
-}
-function finishDrag() {
-    if (dragFrame !== undefined) cancelAnimationFrame(dragFrame);
-    dragFrame = undefined;
-    if (dragY !== undefined) paintDrag();
-    dragY = undefined;
-    const pointer = dragPointer;
-    dragPointer = undefined;
-    if (pointer !== undefined && large.hasPointerCapture(pointer)) large.releasePointerCapture(pointer);
-}
-function returnFromDrag() {
-    const {transform:from,clipPath,opacity} = previewPose();
-    transition?.cancel();
-    if ((dragOffset === 0 && dragBase === 'none' && clipPath === 'inset(0% 0%)' && opacity === '1') || document.documentElement.dataset.motion === 'reduced' || matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        large.style.transform = ''; large.style.clipPath = ''; large.style.opacity = '1'; fit(); return;
-    }
-    const animation = large.animate([{transform:from,clipPath,opacity},{transform:'none',clipPath:'inset(0% 0%)',opacity:'1'}], {
-        duration:200, easing:getComputedStyle(document.documentElement).getPropertyValue('--ease-out').trim(), fill:'forwards'
-    });
-    transition = animation;
-    void animation.finished.then(() => {
-        if (transition !== animation) return;
-        animation.cancel(); transition = undefined; large.style.transform = ''; large.style.clipPath = ''; large.style.opacity = '1'; fit();
-    }).catch(() => {});
-}
-large.onpointerdown = e => { if (e.button !== 0 || closing)
-    return; if (dragY !== undefined) return; const pose = previewPose(); dragBase = pose.transform; transition?.cancel(); transition = undefined; large.style.transform = dragBase; large.style.clipPath = pose.clipPath; large.style.opacity = pose.opacity; dragY = e.clientY; dragPointer = e.pointerId; dragOffset = 0; large.setPointerCapture(e.pointerId); };
-large.onpointermove = e => { if (dragY === undefined || dragPointer !== e.pointerId)
-    return; dragOffset = e.clientY - dragY; if (dragFrame === undefined) dragFrame = requestAnimationFrame(() => { dragFrame = undefined; paintDrag(); }); };
-large.onpointerup = e => { if (dragY === undefined || dragPointer !== e.pointerId)
-    return; const distance = e.clientY - dragY; dragOffset = distance; finishDrag(); if (Math.abs(distance) > 110)
-    void closePhoto(); else returnFromDrag(); };
-large.onpointercancel = e => { if (dragPointer !== e.pointerId) return; finishDrag(); returnFromDrag(); };
-large.onlostpointercapture = e => { if (dragPointer !== e.pointerId) return; finishDrag(); returnFromDrag(); };
-window.onresize = () => { finishDrag(); transition?.cancel(); transition = undefined; large.style.transform = ''; large.style.clipPath = ''; if (Number(large.style.opacity) > 0) large.style.opacity = '1'; if (modal.open)
-    fit(); clearTimeout(detailResizeTimer); detailResizeTimer = setTimeout(() => { void loadDetail(true); },250); };
+const preview=mountPhotoPreview({api,photos,saveData:()=>saveData,canOpen:()=>!(section==='favorites'&&loading),closeHoverPreview,
+    onOpen:()=>favoriteControls.refreshButtons(),
+    onClose:origin=>{scrollLoading.check();if(section==='favorites'){const kept=favoritePhotos.filter(p=>favorites.has(p.id));if(kept.length!==favoritePhotos.length){favoritePhotos=kept;paint();if(!origin?.isConnected)$('favorites').focus();}}},
+    status,showNetworkFailure});
 const preferences = $<HTMLDialogElement>('preferences');
 preferences.addEventListener('close', () => scrollLoading.check());
 let keyConfigured = false;
@@ -637,6 +333,7 @@ $('discovery-form').onsubmit=event=>{
     startDiscovery(next.query,next.filters,next.title);
 };
 $('clear-discovery').onclick=()=>startDiscovery('',{color:'',orientation:'landscape'},'');
+mountDiscoveryFeedback($('discovery-form'));
 $('discover-collections').onclick=()=>{topicDialog.close();void showCollections();};
 function browseGroup(group: Group) { switchSection('online', group); }
 function groupButton(group: Group, count: number) { return `<button class="choice" data-group="${escape(group.id)}"><span><strong>${escape(group.title)}</strong><small>${group.kind === 'topic' ? 'Topic' : 'Collection'}</small></span><span>${count} 张</span></button>`; }
@@ -744,7 +441,7 @@ const updateAppearance = api ? mountAppearance(api) : undefined;
 $('settings-title').textContent = '设置';
 $('settings').setAttribute('aria-label', '设置');
 $('settings').title = '设置';
-function applyTheme(theme: SystemTheme) { updateAppearance?.(theme); $('search').classList.toggle('hidden', section === 'local' || !searchOpen); }
+function applyTheme(theme: SystemTheme) { updateAppearance?.(theme); $('search').classList.toggle('hidden', section !== 'online' || !searchOpen); }
 paint();
 if (!api) {
     status('请从 WBSplash 桌面应用打开此界面，浏览器预览无法访问系统功能。', true);
@@ -753,7 +450,7 @@ else {
     mountUpdater(api);
     void api.theme().then(applyTheme).catch(e => status(errorText(e), true));
     api.onTheme(applyTheme);
-    api.onCommand(command => { if (command === 'directory') { switchSection('local'); $('directory').click(); } else if (command === 'settings') $('settings').click(); else if (command === 'save' && modal.open) void savePhoto(); else if (command === 'save-as' && modal.open) void savePhoto(true); });
+    api.onCommand(command => { if (command === 'directory') { switchSection('local'); $('directory').click(); } else if (command === 'settings') $('settings').click(); else if (command === 'save' && preview.isOpen) void preview.save(); else if (command === 'save-as' && preview.isOpen) void preview.save(true); });
     void api.connection().then(c => { if (c.configured)
         void load();
     else {

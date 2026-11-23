@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod appearance;
 mod core;
+mod favorites;
 mod library;
 #[cfg(target_os = "macos")]
 mod macos;
@@ -38,6 +39,7 @@ struct State {
     saving: tokio::sync::Mutex<()>,
     cache: tokio::sync::Mutex<()>,
     library_io: tokio::sync::Mutex<()>,
+    favorites_io: tokio::sync::Mutex<()>,
     collection_metadata: tokio::sync::Semaphore,
 }
 impl State {
@@ -345,6 +347,132 @@ async fn desktop(
                 .await?;
             list_result(&data, number, cached)
         }
+        "favorite-ids" => {
+            let _guard = state.favorites_io.lock().await;
+            Ok(json!(favorites::read(
+                &state.config.join("favorites.json")
+            )?
+            .iter()
+            .map(|entry| &entry.photo.id)
+            .collect::<Vec<_>>()))
+        }
+        "favorites" => {
+            let _guard = state.favorites_io.lock().await;
+            let entries = favorites::read(&state.config.join("favorites.json"))?;
+            let files = entries
+                .iter()
+                .filter_map(|entry| entry.source.clone())
+                .collect();
+            let locals: HashMap<_, _> = read_photos(&state, files)
+                .await?
+                .into_iter()
+                .map(|photo| (photo.id.clone(), photo))
+                .collect();
+            let photos: Vec<_> = entries
+                .into_iter()
+                .map(|entry| {
+                    if entry.photo.local {
+                        if let Some(photo) = locals.get(&entry.photo.id) {
+                            json!(photo)
+                        } else {
+                            let mut missing = json!(entry.photo);
+                            missing["thumb"] = json!("");
+                            missing["preview"] = json!("");
+                            missing["missing"] = json!(true);
+                            missing
+                        }
+                    } else {
+                        json!(entry.photo)
+                    }
+                })
+                .collect();
+            Ok(json!(photos))
+        }
+        "set-favorite" => {
+            let _guard = state.favorites_io.lock().await;
+            let photo: Photo = serde_json::from_value(args.first().cloned().ok_or("照片信息无效")?)
+                .map_err(|_| "照片信息无效")?;
+            let enabled = args.get(1).and_then(Value::as_bool).ok_or("收藏状态无效")?;
+            let path = state.config.join("favorites.json");
+            let entries = favorites::read(&path)?;
+            let entry = if !enabled {
+                entries
+                    .iter()
+                    .find(|entry| entry.photo.id == photo.id)
+                    .cloned()
+                    .ok_or("照片尚未收藏")?
+            } else {
+                let source = if photo.local {
+                    Some(
+                        state
+                            .data
+                            .lock()
+                            .map_err(io_error)?
+                            .locals
+                            .get(&photo.id)
+                            .ok_or("请先载入本地照片")?
+                            .file
+                            .clone(),
+                    )
+                } else {
+                    None
+                };
+                favorites::Entry { photo, source }
+            };
+            let entries = favorites::set(&path, entries, entry, enabled)?;
+            Ok(json!(entries
+                .iter()
+                .map(|entry| &entry.photo.id)
+                .collect::<Vec<_>>()))
+        }
+        "relocate-favorite" => {
+            let pid = id(arg(&args, 0)?)?.to_string();
+            {
+                let _guard = state.favorites_io.lock().await;
+                let entries = favorites::read(&state.config.join("favorites.json"))?;
+                if !entries.iter().any(|e| e.photo.id == pid && e.photo.local) {
+                    return Err("本地收藏不存在".into());
+                }
+            }
+            let Some(file) = rfd::AsyncFileDialog::new()
+                .set_parent(&window)
+                .set_title("重新定位收藏照片")
+                .add_filter("图片", &["jpg", "jpeg", "png", "webp"])
+                .pick_file()
+                .await
+            else {
+                return Ok(json!(false));
+            };
+            let mut photos = read_photos(&state, vec![file.path().to_path_buf()]).await?;
+            let photo = photos.pop().ok_or("所选图片无法读取，收藏未改动")?;
+            let source = state
+                .data
+                .lock()
+                .map_err(io_error)?
+                .locals
+                .get(&photo.id)
+                .ok_or("图片来源不可用")?
+                .file
+                .clone();
+            let _guard = state.favorites_io.lock().await;
+            let path = state.config.join("favorites.json");
+            let mut entries = favorites::read(&path)?;
+            let index = entries
+                .iter()
+                .position(|e| e.photo.id == pid)
+                .ok_or("收藏已移除，未重新添加")?;
+            entries.remove(index);
+            entries.retain(|e| e.photo.id != photo.id);
+            entries.insert(
+                index.min(entries.len()),
+                favorites::Entry {
+                    photo,
+                    source: Some(source),
+                },
+            );
+            favorites::write(&path, &entries)?;
+            Ok(json!(true))
+        }
         "photo-info" => {
             let pid = id(arg(&args, 0)?)?;
             if pid.starts_with("local-") {
@@ -603,6 +731,33 @@ async fn desktop(
             )
         }
         #[cfg(feature = "native-smoke")]
+        "smoke-size" if smoke_active() => {
+            let size = match (
+                args.first().and_then(Value::as_u64),
+                args.get(1).and_then(Value::as_u64),
+            ) {
+                (Some(640), Some(480)) => (640.0, 480.0),
+                (Some(960), Some(680)) => (960.0, 680.0),
+                _ => return Err("测试窗口尺寸无效".into()),
+            };
+            window
+                .set_size(tauri::LogicalSize::new(size.0, size.1))
+                .map_err(io_error)?;
+            Ok(json!(true))
+        }
+        #[cfg(feature = "native-smoke")]
+        "smoke-favorite-source" if smoke_active() => {
+            let root = smoke_root()?;
+            let source = root.join("fixture.png");
+            let hidden = root.join("fixture-held.png");
+            match arg(&args, 0)? {
+                "hide" => fs::rename(source, hidden).map_err(io_error)?,
+                "restore" => fs::rename(hidden, source).map_err(io_error)?,
+                _ => return Err("测试动作无效".into()),
+            };
+            Ok(json!(true))
+        }
+        #[cfg(feature = "native-smoke")]
         "smoke-report" if smoke_active() => {
             let passed = args
                 .first()
@@ -832,6 +987,7 @@ fn main() {
                 saving: tokio::sync::Mutex::new(()),
                 cache: tokio::sync::Mutex::new(()),
                 library_io: tokio::sync::Mutex::new(()),
+                favorites_io: tokio::sync::Mutex::new(()),
                 collection_metadata: tokio::sync::Semaphore::new(3),
             });
             #[cfg(all(windows, feature = "native-smoke"))]

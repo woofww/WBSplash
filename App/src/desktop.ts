@@ -7,7 +7,7 @@ if (isTauri()) {
     const call = (operation: string) => async (...args: unknown[]) => {
         const result = await invoke<any>('desktop', { operation, args });
         const photo = (p: any) => ({ ...p, thumb: p.local ? convertFileSrc(p.thumb) : p.thumb });
-        if (['import-local'].includes(operation)) return result.map(photo);
+        if (['import-local','favorites'].includes(operation)) return result.map((p:any)=>p.missing?p:photo(p));
         if (['local-library', 'open-directory'].includes(operation) && result) return { ...result, photos: result.photos.map(photo) };
         if (operation === 'local-preview') return convertFileSrc(result);
         return result;
@@ -21,6 +21,7 @@ if (isTauri()) {
         collections: call('collections'), importCollection: call('import-collection'),
         collectionCover: call('collection-cover'),
         photoInfo: call('photo-info'),
+        favoriteIds:call('favorite-ids'), favorites:call('favorites'),setFavorite:call('set-favorite'),relocateFavorite:call('relocate-favorite'),
         windowControl: call('window-control'),
         updateVersion: call('update-version'), checkUpdate: call('check-update'), installUpdate: call('install-update'),
         onUpdateProgress(callback: (progress: unknown) => void) {

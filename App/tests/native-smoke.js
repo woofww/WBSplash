@@ -15,7 +15,7 @@
         assert(localStorage.getItem('wbsplash.seenRelease') === null, 'test WebView has an independent fresh release state');
         await wait(() => document.getElementById('whats-new')?.open);
         assert(document.getElementById('release-title').textContent.trim().length > 0 && document.querySelectorAll('#release-highlights li').length >= 3, 'new release postcard shows bundled highlights');
-        assert(document.getElementById('release-title').textContent==='让每张照片，有迹可循。' && document.querySelector('.release-photo-window svg') && document.querySelector('.release-viewfinder') && document.querySelector('.release-photo-note') && document.querySelectorAll('#release-highlights li').length===3, 'photography postcard has its current title, dedicated viewfinder artwork and three bundled highlights');
+        assert(document.getElementById('release-title').textContent==='把喜欢的风景收藏起来。' && document.querySelector('.release-photo-window svg') && document.querySelector('.release-heart') && document.querySelector('.release-photo-note') && document.querySelectorAll('#release-highlights li').length===3, 'photography postcard has its current title, dedicated favorite artwork and three bundled highlights');
         const releaseCard=document.getElementById('whats-new');
         const modeBeforeCard=document.documentElement.dataset.motion;
         document.documentElement.dataset.motion='reduced';
@@ -758,7 +758,7 @@
         {
             document.getElementById('view-roadmap').click();
             const roadmap=document.getElementById('roadmap');
-            assert(roadmap.open && roadmap.textContent.includes('本版本 · 0.5.0') && roadmap.textContent.includes('待讨论') && !roadmap.textContent.includes('版本待确认') && document.querySelectorAll('#roadmap-history details').length===2,'roadmap distinguishes the current version, uncommitted candidate ideas and verified release history');
+            assert(roadmap.open && roadmap.textContent.includes('本版本 · 0.6.0') && roadmap.textContent.includes('待讨论') && !roadmap.textContent.includes('版本待确认') && document.querySelectorAll('#roadmap-history details').length===3,'roadmap distinguishes the current version, uncommitted candidate ideas and verified release history');
             document.querySelector('#roadmap-history summary').click();
             assert(document.querySelector('#roadmap-history details').open,'release history expands without leaving the app');
             roadmap.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0,clientX:1,clientY:1}));
@@ -821,6 +821,128 @@
                 document.getElementById('close-preview').click();await wait(()=>!preview.open);
                 for(const id of ['local-shooting','bad/id']){let rejected=false;try{await window.__TAURI_INTERNALS__.invoke('desktop',{operation:'photo-info',args:[id]});}catch{rejected=true;}assert(rejected,'native shooting metadata rejects unsupported or invalid id '+id+' before requesting the API');}
             } finally {window.desktop.list=oldList;window.desktop.photoInfo=oldInfo;dataSaver.checked=oldSaver;dataSaver.dispatchEvent(new Event('change'));}
+        }
+        {
+            const nativeSet=window.desktop.setFavorite,nativeFavorites=window.desktop.favorites;
+            document.getElementById('local').click();
+            await wait(()=>document.querySelector('#grid article')?.dataset.key===fixture.id);
+            const thumb=document.querySelector('#grid .photo img'),heart=document.querySelector('#grid .favorite-toggle');
+            await wait(()=>!heart.disabled);
+            const feedbackEvents=[],heartIcon=heart.querySelector('svg');
+            const observeFeedback=new MutationObserver(()=>{if(heartIcon.dataset.favoriteFeedback)feedbackEvents.push(heartIcon.dataset.favoriteFeedback);});observeFeedback.observe(heartIcon,{attributes:true,attributeFilter:['data-favorite-feedback']});
+            let finishWrite,writes=0;
+            window.desktop.setFavorite=(photo,on)=>{writes++;return new Promise((resolve,reject)=>{finishWrite=()=>nativeSet(photo,on).then(resolve,reject);});};
+            heart.dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1}));await wait(()=>typeof finishWrite==='function');heart.click();
+            assert(writes===1 && heart.disabled && heart.getAttribute('aria-pressed')==='false' && !document.getElementById('preview').open,'card favorite has immediate busy feedback, suppresses duplicate clicks and does not open the photo');
+            assert(feedbackEvents.length===0,'pending favorite does not play a premature success effect');
+            finishWrite();await wait(()=>heart.getAttribute('aria-pressed')==='true'&&!heart.disabled);
+            const reducedFavorite=document.documentElement.dataset.motion==='reduced'||matchMedia('(prefers-reduced-motion: reduce)').matches;
+            assert(reducedFavorite?feedbackEvents.length===0:feedbackEvents.includes('added'),'confirmed pointer favorite plays its icon feedback only when system motion is enabled');
+            if(!reducedFavorite){const burst=heart.querySelector('.favorite-burst');assert(!!burst && burst.querySelectorAll('.favorite-spark').length===6 && burst.querySelector('.favorite-burst-ring')?.getAnimations().length>0,'Motion renders a real animated ring and six sparks after a confirmed favorite');
+                const previousMotion=document.documentElement.dataset.motion;document.documentElement.dataset.motion='reduced';
+                await wait(()=>!heart.querySelector('.favorite-burst')&&!heartIcon.dataset.favoriteFeedback);
+                assert(!heartIcon.style.transform,'enabling reduced motion during feedback cancels Motion and restores the icon immediately');document.documentElement.dataset.motion=previousMotion;
+            }
+            await wait(()=>!heartIcon.dataset.favoriteFeedback);
+            assert(!heart.querySelector('.favorite-burst') && !heartIcon.style.transform,'favorite animation cleans up its temporary layer and returns the icon to its resting pose');
+            assert(document.querySelector('#grid .photo img')===thumb && (await window.desktop.favoriteIds()).includes(fixture.id),'successful native favorite persists its ID without rebuilding decoded thumbnail pixels');
+            const effectsBeforeFailure=feedbackEvents.length;
+            window.desktop.setFavorite=async()=>{throw Error('write denied');};heart.dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1}));await wait(()=>!heart.disabled&&document.getElementById('status').textContent.includes('write denied'));
+            assert(heart.getAttribute('aria-pressed')==='true' && (await window.desktop.favoriteIds()).includes(fixture.id),'failed removal preserves both the confirmed heart state and the stored favorite');
+            assert(feedbackEvents.length===effectsBeforeFailure,'failed favorite write never plays success or removal feedback');observeFeedback.disconnect();
+            window.desktop.setFavorite=nativeSet;
+            const iconAnimate=heartIcon.animate;heartIcon.animate=()=>{throw Error('unsupported motion');};
+            try{heart.dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1}));await wait(()=>!heart.disabled&&heart.getAttribute('aria-pressed')==='false');
+                assert(document.getElementById('status').textContent==='已取消收藏' && !(await window.desktop.favoriteIds()).includes(fixture.id),'animation engine errors cannot turn a successfully saved favorite change into a business failure');
+            }finally{heartIcon.animate=iconAnimate;}
+            heart.click();await wait(()=>!heart.disabled&&heart.getAttribute('aria-pressed')==='true');
+            const online={...fixture,id:'favorite-online',local:false,title:'Online favorite',author:'Photographer',thumb:'https://images.unsplash.com/favorite-test?w=400&ixid=keep',preview:'https://images.unsplash.com/favorite-test?w=1080&ixid=keep',authorUrl:'https://unsplash.com/@photographer',sourceUrl:'https://unsplash.com/photos/favorite-online'};
+            await nativeSet(online,true);await nativeSet(online,true);
+            const persisted=await nativeFavorites();
+            assert(persisted.length===2 && persisted[0].id===online.id && persisted[0].thumb.includes('ixid=keep'),'native favorites reread persisted local and online metadata in newest-first order without duplicates or lost attribution');
+            let foreignRejected=false;try{await nativeSet({...online,id:'foreign-favorite',thumb:'https://evil.test/a'},true);}catch{foreignRejected=true;}
+            assert(foreignRejected && !(await window.desktop.favoriteIds()).includes('foreign-favorite'),'native favorite boundary rejects a foreign image host before writing records');
+            document.getElementById('favorites').click();await wait(()=>document.getElementById('favorites').classList.contains('selected')&&document.querySelectorAll('#grid article').length===2);
+            assert(document.getElementById('search').classList.contains('hidden') && document.getElementById('local-commands').classList.contains('hidden') && document.getElementById('more').classList.contains('hidden'),'favorites has its own navigation state without online pagination or local import controls');
+            const localCard=()=>document.querySelector(`#grid [data-key="${fixture.id}"]`);
+            await wait(()=>localCard()?.querySelector('img')?.dataset.imageState==='loaded');
+            let finishRefresh;window.desktop.favorites=()=>new Promise(resolve=>{finishRefresh=resolve;});
+            document.getElementById('favorites').click();await wait(()=>typeof finishRefresh==='function');
+            const oldPhoto=localCard().querySelector('.photo');oldPhoto.click();
+            assert(oldPhoto.disabled&&!document.getElementById('preview').open,'cached favorites cannot open with stale indices while a newer list is loading');
+            finishRefresh([...persisted].reverse());await wait(()=>!localCard().querySelector('.photo').disabled);window.desktop.favorites=nativeFavorites;
+            localCard().querySelector('.photo').click();await wait(()=>document.getElementById('preview').open&&document.getElementById('favorite-photo').getAttribute('aria-pressed')==='true');
+            assert(document.getElementById('photo-title').textContent===fixture.title,'after a reordered favorite refresh the clicked card opens its own photograph');
+            document.getElementById('favorite-photo').click();await wait(()=>document.getElementById('favorite-photo').getAttribute('aria-pressed')==='false');
+            assert(!document.querySelector('#favorite-photo svg').dataset.favoriteFeedback,'keyboard-style favorite activation updates its state without decorative motion');
+            assert(document.getElementById('preview').open && !!localCard(),'unfavoriting from details keeps the current image and navigation stable until close');
+            document.getElementById('close-preview').click();await wait(()=>!document.getElementById('preview').open&&!localCard());
+            await wait(()=>document.activeElement===document.getElementById('favorites'));
+            assert(document.activeElement===document.getElementById('favorites'),'removing the preview origin restores keyboard focus to the favorites navigation after list cleanup');
+            assert((await window.desktop.localLibrary()).photos.some(p=>p.id===fixture.id),'removing a favorite never deletes its original source photograph');
+            await nativeSet(fixture,true);await window.desktop.clearCache();
+            assert((await window.desktop.favoriteIds()).length===2,'cache clearing leaves favorite records intact');
+            document.getElementById('favorites').click();await wait(()=>localCard()?.querySelector('img')?.dataset.imageState==='loaded');
+            assert((await nativeFavorites()).some(p=>p.id===fixture.id&&!p.missing),'local favorite regenerates its thumbnail from the original after cache clearing');
+            await window.__TAURI_INTERNALS__.invoke('desktop',{operation:'smoke-favorite-source',args:['hide']});
+            try {
+                document.getElementById('favorites').click();await wait(()=>localCard()?.querySelector('[data-relocate]'));
+                assert(!localCard().querySelector('img') && localCard().textContent.includes('源文件已移动') && (await window.desktop.favoriteIds()).includes(fixture.id),'missing local source keeps its favorite and shows a relocation action without requesting a broken image');
+            }finally{await window.__TAURI_INTERNALS__.invoke('desktop',{operation:'smoke-favorite-source',args:['restore']});}
+            document.getElementById('favorites').click();await wait(()=>localCard()?.querySelector('img')?.dataset.imageState==='loaded');
+            let finishList;window.desktop.favorites=()=>new Promise(resolve=>{finishList=resolve;});
+            document.getElementById('favorites').click();await wait(()=>typeof finishList==='function');document.getElementById('local').click();finishList([]);await new Promise(resolve=>setTimeout(resolve,50));
+            assert(document.getElementById('local').classList.contains('selected')&&document.querySelector('#grid article')?.dataset.key===fixture.id,'a late favorite list response never replaces the current local gallery');
+            window.desktop.favorites=async()=>{throw Error('read denied');};document.getElementById('favorites').click();await wait(()=>document.getElementById('retry-favorites'));
+            assert(document.getElementById('status').textContent.includes('read denied'),'favorite read failure retains an explicit retry instead of claiming an empty collection');
+            window.desktop.favorites=nativeFavorites;document.getElementById('retry-favorites').click();await wait(()=>document.querySelectorAll('#grid article').length===2&&!document.getElementById('retry-favorites'));
+            await nativeSet(online,false);await nativeSet(fixture,false);document.getElementById('favorites').click();await wait(()=>document.querySelectorAll('#grid article').length===0&&!document.getElementById('empty').classList.contains('hidden'));
+            assert(document.getElementById('empty').textContent.includes('点击照片上的爱心'),'empty favorites explains how to add photos without triggering online requests');
+            const root=document.documentElement,previousPlatform=root.dataset.platform;
+            try {
+                await window.__TAURI_INTERNALS__.invoke('desktop',{operation:'smoke-size',args:[640,480]});await wait(()=>innerWidth<=650);
+                root.dataset.platform='macos';
+                assert(parseFloat(getComputedStyle(document.querySelector('.toolbar')).paddingLeft)>=90,'macOS favorites navigation preserves the native traffic-light clearance');
+                assert(document.querySelector('nav').getBoundingClientRect().right<=document.querySelector('.tools').getBoundingClientRect().left+1,'four macOS navigation tabs do not overlap toolbar actions at 640px');
+                root.dataset.platform='windows';
+                assert(document.querySelector('nav').getBoundingClientRect().right<=document.querySelector('.tools').getBoundingClientRect().left+1,'four Windows navigation tabs do not overlap toolbar actions at 640px');
+            }finally{root.dataset.platform=previousPlatform;await window.__TAURI_INTERNALS__.invoke('desktop',{operation:'smoke-size',args:[960,680]});await wait(()=>innerWidth>=950);}
+            window.desktop.setFavorite=nativeSet;window.desktop.favorites=nativeFavorites;
+        }
+        {
+            document.getElementById('topics').click();await wait(()=>document.getElementById('topic-dialog').open);
+            const form=document.getElementById('discovery-form'),input=form.querySelector('[name=discovery-theme][value=coast]'),chip=input.nextElementSibling;
+            form.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0}));input.click();
+            const reduced=document.documentElement.dataset.motion==='reduced'||matchMedia('(prefers-reduced-motion: reduce)').matches;
+            assert(input.checked && (reduced || chip.getAnimations().length>0),'discovery pointer selection keeps native radio state and runs a real Motion spring when enabled');
+            document.getElementById('close-topics').click();await wait(()=>!document.getElementById('topic-dialog').open);
+            await wait(()=>!chip.style.transform && chip.getAnimations().length===0);
+            assert(!chip.style.transform && chip.getAnimations().length===0,'closing discovery cancels its spring and restores the selected chip resting pose');
+            document.getElementById('topics').click();await wait(()=>document.getElementById('topic-dialog').open);
+            const keyboardInput=form.querySelector('[name=discovery-theme][value=landscape]');form.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}));keyboardInput.click();
+            assert(keyboardInput.checked&&keyboardInput.nextElementSibling.getAnimations().length===0,'keyboard discovery selection stays immediate without decorative spring motion');
+            document.getElementById('close-topics').click();await wait(()=>!document.getElementById('topic-dialog').open);
+        }
+        {
+            const preferences=document.getElementById('preferences'),root=document.documentElement,platform=root.dataset.platform,theme=root.dataset.theme;
+            await window.__TAURI_INTERNALS__.invoke('desktop',{operation:'smoke-size',args:[640,480]});await wait(()=>innerWidth<=650);
+            document.getElementById('settings').click();await wait(()=>preferences.open);
+            try{
+                for(const system of ['windows','macos'])for(const mode of ['light','dark']){
+                    root.dataset.platform=system;root.dataset.theme=mode;
+                    const group=document.querySelector('.update-links'),first=document.getElementById('view-release'),second=document.getElementById('view-roadmap');second.scrollIntoView({block:'nearest'});
+                    await new Promise(requestAnimationFrame);
+                    const a=first.getBoundingClientRect(),b=second.getBoundingClientRect(),g=group.getBoundingClientRect();
+                    assert(a.height>=55 && b.height>=55 && b.top>=a.bottom && Math.abs(a.left-b.left)<1 && Math.abs(a.width-b.width)<1 && b.right<=g.right+1,system+' '+mode+' update links remain separate full-width stacked targets at the minimum window size');
+                    assert(first.querySelector('small').textContent.includes('0.6.0')&&second.querySelector('small').textContent.includes('待讨论'),'update navigation explains the current release separately from history and tentative plans');
+                }
+                document.getElementById('view-roadmap').focus();assert(document.activeElement.id==='view-roadmap','update navigation retains keyboard focus on its full row');
+                document.getElementById('view-roadmap').click();await wait(()=>document.getElementById('roadmap').open);
+                document.getElementById('close-roadmap').click();await wait(()=>!document.getElementById('roadmap').open);
+                document.getElementById('view-release').click();await wait(()=>document.getElementById('whats-new').open);
+                assert(preferences.open,'both redesigned update rows open their existing dialogs without replacing settings');
+                document.getElementById('close-release').click();await wait(()=>!document.getElementById('whats-new').open);
+            }finally{root.dataset.platform=platform;root.dataset.theme=theme;preferences.close();await window.__TAURI_INTERNALS__.invoke('desktop',{operation:'smoke-size',args:[960,680]});await wait(()=>innerWidth>=950);}
         }
         if (window.__WBSPLASH_VERIFY_UPDATE__) {
             const result = await window.__TAURI_INTERNALS__.invoke('desktop', {operation:'smoke-verify-update', args:[]});
