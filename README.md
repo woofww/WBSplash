@@ -49,25 +49,25 @@ Windows 依赖 WebView2 Runtime，缺失时由安装程序引导安装。当前�
 
 ## 界面预览
 
-以下图库、发现与详情为 **Windows · 0.3.0 本地构建 · 深色模式**的实际截图；更新卡片来自 **0.4.1 本地构建 · 浅色模式**。使用在线 Unsplash 照片。macOS 使用独立样式，实机截图待补。
+以下均为 **Windows · 0.4.2 本地构建 · 浅色模式**的实际窗口截图，使用在线 Unsplash 照片。macOS 使用独立样式，实机截图待补。
 
 ### 让照片成为主角
 
-![Windows 精选图库：紧凑的照片网格与一体化工具栏](Doc/images/windows-gallery.jpg)
+![Windows 精选图库：紧凑的照片网格与一体化工具栏](Doc/images/windows-gallery-042.jpg)
 
 ### 从主题、颜色和画幅出发
 
-![Windows 发现入口：主题、颜色与画幅组合筛选](Doc/images/windows-discovery.jpg)
+![Windows 发现入口：主题、颜色与画幅组合筛选](Doc/images/windows-discovery-042.jpg)
 
 ### 点开，再看作品与摄影师
 
-![Windows 照片详情：大图、摄影师信息、设为壁纸与保存原图](Doc/images/windows-photo.jpg)
+![Windows 照片详情：大图、摄影师信息、设为壁纸与保存原图](Doc/images/windows-photo-042.jpg)
 
 图示摄影作品来自 Unsplash；详情图摄影师为 Pietro De Grandi。截图仅用于展示应用界面。
 
 ### 每次体验更新，一张专属明信片
 
-![Windows 0.4.1 专属更新卡片：缩略图即时展开，高清按需加载](Doc/images/windows-release-041.jpg)
+![Windows 0.4.2 专属更新卡片：先看见，自然清晰](Doc/images/windows-release-042.jpg)
 
 ## 功能亮点
 
