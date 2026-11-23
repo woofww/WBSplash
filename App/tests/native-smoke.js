@@ -220,6 +220,7 @@
                 if(innerWidth>=1600 && innerHeight>=900)assert(photo.width>860,'a large desktop window shows a photo wider than the old 860px cap');
                 await window.desktop.windowControl('maximize');
                 await wait(()=>innerWidth===normalWidth && innerHeight===normalHeight);
+                await wait(()=>dragImage.getBoundingClientRect().right<=innerWidth-23);
                 assert(dragImage.getBoundingClientRect().right<=innerWidth-23,'restoring a compact window refits the same decoded photo');
             }
             const baseTop=dragImage.getBoundingClientRect().top;
@@ -509,7 +510,18 @@
             const RealImage=window.Image,sourceProperty=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,'src'),widths=[];
             const normalWidth=innerWidth,normalHeight=innerHeight;
             let maximized=false;
-            window.Image=function(...args){const image=new RealImage(...args);Object.defineProperty(image,'src',{get(){return sourceProperty.get.call(image);},set(value){if(String(value).startsWith('https://images.unsplash.com/viewport-fixture')){widths.push(Number(new URL(value).searchParams.get('w')));sourceProperty.set.call(image,fixture.thumb);}else sourceProperty.set.call(image,value);}});return image;};
+            const mapSource=(image,record)=>{
+                let logicalSource;
+                Object.defineProperty(image,'src',{configurable:true,get(){return image.hasAttribute('src') && logicalSource ? logicalSource : sourceProperty.get.call(image);},set(value){
+                    const mapped=String(value).startsWith('https://images.unsplash.com/viewport-fixture');
+                    logicalSource=mapped?String(value):undefined;
+                    if(mapped && record)widths.push(Number(new URL(value).searchParams.get('w')));
+                    sourceProperty.set.call(image,mapped?fixture.thumb:value);
+                }});
+                return image;
+            };
+            mapSource(delayedThumbnail,false);
+            window.Image=function(...args){return mapSource(new RealImage(...args),true);};
             topicPhotos[1].preview='https://images.unsplash.com/viewport-fixture?ixid=preserve';
             try{
                 document.querySelectorAll('#grid .photo')[1].click();await wait(()=>delayedThumbnail.dataset.previewQuality==='detail');
@@ -524,7 +536,7 @@
                 await new Promise(resolve=>setTimeout(resolve,400));
                 assert(widths.length===count && widths.every((width,index)=>index===0 || width>widths[index-1]),'shrinking the window retains decoded pixels without another request or a downgrade');
                 document.getElementById('close-preview').click();await wait(()=>!document.getElementById('preview').open);
-            }finally{window.Image=RealImage;topicPhotos[1].preview=fixture.thumb;if(maximized)await window.desktop.windowControl('maximize');}
+            }finally{window.Image=RealImage;delete delayedThumbnail.src;topicPhotos[1].preview=fixture.thumb;if(maximized)await window.desktop.windowControl('maximize');}
         }
         dataSaver.checked=true;dataSaver.dispatchEvent(new Event('change'));
         assert(localStorage.getItem('wbsplash.saveData')==='true','strict data saving remains an explicit persistent choice');
