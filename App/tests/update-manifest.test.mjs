@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { prepareManifest } from '../scripts/validate-update.mjs';
 
 function fixture() {
-    const release = { tag_name:'v0.2.0', body:'版本更新说明', assets:[1, 2].map(id => ({name:String(id),url:'https://api.github.com/repos/woofww/WBSplash-Updates/releases/assets/'+id, browser_download_url:'https://github.com/woofww/WBSplash-Updates/releases/download/v0.2.0/'+id, size:1024})) };
-    return { release, manifest:{version:'0.2.0',platforms:{'windows-x86_64':{url:release.assets[0].url,signature:'signed-win'},'darwin-aarch64':{url:release.assets[1].url,signature:'signed-mac'}}} };
+    const release = { tag_name:'v0.2.0', body:'版本更新说明', assets:[1, 2, 3].map(id => ({name:String(id),url:'https://api.github.com/repos/woofww/WBSplash-Updates/releases/assets/'+id, browser_download_url:'https://github.com/woofww/WBSplash-Updates/releases/download/v0.2.0/'+id, size:1024})) };
+    return { release, manifest:{version:'0.2.0',platforms:{'windows-x86_64':{url:release.assets[0].url,signature:'signed-win'},'darwin-aarch64':{url:release.assets[1].url,signature:'signed-mac'},'darwin-x86_64':{url:release.assets[2].url,signature:'signed-intel'}}} };
 }
 test('release metadata becomes public download URLs with real release notes', () => {
     const {manifest,release} = fixture();
@@ -24,6 +24,7 @@ test('draft temporary tag becomes the final tagged URL before publishing', () =>
 test('partial, foreign, unsigned and wrong-version manifests cannot be published', () => {
     for (const mutate of [
         m => {delete m.platforms['darwin-aarch64'];},
+        m => {delete m.platforms['darwin-x86_64'];},
         m => {m.platforms['windows-x86_64'].url='https://evil.test/update.exe';},
         m => {m.platforms['windows-x86_64'].signature='';},
         m => {m.version='0.1.0';},

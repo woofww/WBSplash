@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 export function prepareManifest(manifest, release, expectedVersion) {
     assert.equal(manifest.version.replace(/^v/, ''), expectedVersion, 'Manifest version mismatch');
-    for (const prefix of ['windows-x86_64', 'darwin-aarch64']) {
+    for (const prefix of ['windows-x86_64', 'darwin-aarch64', 'darwin-x86_64']) {
         assert.ok(Object.keys(manifest.platforms || {}).some(key => key === prefix || key.startsWith(prefix + '-')), 'Missing platform: ' + prefix);
     }
     for (const item of Object.values(manifest.platforms)) {

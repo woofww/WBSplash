@@ -215,10 +215,10 @@ npm run tauri -- build --bundles app,dmg --target aarch64-apple-darwin
 | 触发方式 | 平台 | 结果 |
 | --- | --- | --- |
 | 推送 main / Pull Request | Windows + macOS | 检查与私有验收产物 |
-| 手动 Run workflow | `windows` / `macos` / `all` | 仅构建所选平台，不公开发布 |
+| 手动 Run workflow | `windows` / `macos` / `macos-intel` / `all` | `macos` 构建两种 Mac 架构；`macos-intel` 仅构建 Intel，不公开发布 |
 | 推送与应用版本一致的 `v*` 标签 | Windows + macOS | 全部通过后发布安装包与 `latest.json` |
 
-流水线执行版本一致性检查、前端构建、Node 测试、Rust 测试、Clippy、设计回归和 Windows WebView 集成测试。macOS 还检查 ARM64 架构及 app、DMG、更新归档中的系统签名。私有 Actions Artifacts 保留 14 天。
+流水线执行版本一致性检查、前端构建、Node 测试、Rust 测试、Clippy、设计回归和 Windows WebView 集成测试。后续发布配置分别构建和检查 macOS ARM64 与 Intel 架构，并检查 app、DMG、更新归档中的系统签名；当前公开 0.6.0 仍仅提供 Apple Silicon 包。私有 Actions Artifacts 保留 14 天。
 
 发布前运行 `node App/scripts/check-version.mjs`。发布凭据 `TAURI_SIGNING_PRIVATE_KEY`、`UPDATE_REPO_TOKEN` 仅放在私有仓库 Actions Secrets；签名私钥本地备份位于忽略的 `Local/`，不能提交。丢失签名密钥会影响已有客户端验证后续更新。
 
