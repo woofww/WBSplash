@@ -10,7 +10,7 @@ export function mountWhatsNew(version: string) {
     const preferences = document.getElementById('preferences') as HTMLDialogElement;
     preferences.insertAdjacentHTML('beforeend','<div class="update-links" role="group" aria-label="版本与计划"><button id="view-release" class="update-link"><span><strong>查看本次更新</strong><small id="current-release-label"></small></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button></div>');
     document.getElementById('current-release-label')!.textContent=`版本 ${version} 的新变化`;
-    mountRoadmap(preferences.querySelector<HTMLElement>('.update-links')!);
+    mountRoadmap(preferences.querySelector<HTMLElement>('.update-links')!, version);
     const landscape = '<svg viewBox="0 0 180 100" fill="none"><circle cx="137" cy="26" r="10"/><path d="m0 100 53-65 43 47 31-33 53 51Z"/><path d="M0 84c40-12 70 22 110 5s50-18 70-7v18H0Z"/></svg>';
     document.getElementById('app')!.insertAdjacentHTML('beforeend', `<dialog id="whats-new" class="sheet release-sheet" aria-labelledby="release-title" aria-describedby="release-intro">
       <div class="release-top"><span class="release-label">WBSplash · 本次更新</span><button id="close-release" class="icon" aria-label="关闭更新说明">×</button></div>

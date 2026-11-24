@@ -758,7 +758,7 @@
         {
             document.getElementById('view-roadmap').click();
             const roadmap=document.getElementById('roadmap');
-            assert(roadmap.open && roadmap.textContent.includes('本版本 · 0.6.0') && roadmap.textContent.includes('待讨论') && !roadmap.textContent.includes('版本待确认') && document.querySelectorAll('#roadmap-history details').length===3,'roadmap distinguishes the current version, uncommitted candidate ideas and verified release history');
+            assert(roadmap.open && roadmap.textContent.includes(`本版本 · ${firstReleaseVersion}`) && roadmap.textContent.includes('待讨论') && !roadmap.textContent.includes('版本待确认') && document.querySelectorAll('#roadmap-history details').length===4 && document.querySelector('#roadmap-history summary').textContent.includes('0.6.0'),'roadmap distinguishes the current version, uncommitted candidate ideas and verified release history');
             document.querySelector('#roadmap-history summary').click();
             assert(document.querySelector('#roadmap-history details').open,'release history expands without leaving the app');
             roadmap.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0,clientX:1,clientY:1}));
@@ -934,7 +934,7 @@
                     await new Promise(requestAnimationFrame);
                     const a=first.getBoundingClientRect(),b=second.getBoundingClientRect(),g=group.getBoundingClientRect();
                     assert(a.height>=55 && b.height>=55 && b.top>=a.bottom && Math.abs(a.left-b.left)<1 && Math.abs(a.width-b.width)<1 && b.right<=g.right+1,system+' '+mode+' update links remain separate full-width stacked targets at the minimum window size');
-                    assert(first.querySelector('small').textContent.includes('0.6.0')&&second.querySelector('small').textContent.includes('待讨论'),'update navigation explains the current release separately from history and tentative plans');
+                    assert(first.querySelector('small').textContent.includes(firstReleaseVersion)&&second.querySelector('small').textContent.includes('待讨论'),'update navigation explains the current release separately from history and tentative plans');
                 }
                 document.getElementById('view-roadmap').focus();assert(document.activeElement.id==='view-roadmap','update navigation retains keyboard focus on its full row');
                 document.getElementById('view-roadmap').click();await wait(()=>document.getElementById('roadmap').open);
