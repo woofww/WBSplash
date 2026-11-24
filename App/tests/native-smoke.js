@@ -15,7 +15,7 @@
         assert(localStorage.getItem('wbsplash.seenRelease') === null, 'test WebView has an independent fresh release state');
         await wait(() => document.getElementById('whats-new')?.open);
         assert(document.getElementById('release-title').textContent.trim().length > 0 && document.querySelectorAll('#release-highlights li').length >= 3, 'new release postcard shows bundled highlights');
-        assert(document.getElementById('release-title').textContent==='把喜欢的风景收藏起来。' && document.querySelector('.release-photo-window svg') && document.querySelector('.release-heart') && document.querySelector('.release-photo-note') && document.querySelectorAll('#release-highlights li').length===3, 'photography postcard has its current title, dedicated favorite artwork and three bundled highlights');
+        assert(document.getElementById('release-title').textContent==='桌面预览与 Intel Mac 支持。' && document.querySelector('.release-photo-window svg') && document.querySelector('.release-heart') && document.querySelector('.release-photo-note') && document.querySelectorAll('#release-highlights li').length===3, 'photography postcard has its current title, dedicated favorite artwork and three bundled highlights');
         const releaseCard=document.getElementById('whats-new');
         const modeBeforeCard=document.documentElement.dataset.motion;
         document.documentElement.dataset.motion='reduced';
