@@ -48,6 +48,13 @@
         assert(document.getElementById('start-release').getBoundingClientRect().bottom<=releaseCard.getBoundingClientRect().bottom-12,'three concise highlights keep the main release action visible in the default small window');
         document.getElementById('start-release').click();
         await wait(() => !document.getElementById('whats-new').open);
+        // The first-run guide queues behind the postcard; in smoke mode it
+        // must stay closed (its modal blocks hover checks). Dismiss it if a
+        // build ever lets it through, then prove no modal is left open.
+        await new Promise(resolve => setTimeout(resolve, 400));
+        const onboarding = document.getElementById('onboarding');
+        if (onboarding?.open) { document.getElementById('guide-skip').click(); await wait(() => !onboarding.open); }
+        assert(!onboarding?.open && !document.querySelector('dialog[open]'), 'first-run guide stays closed during native smoke');
         const firstReleaseVersion = await window.desktop.updateVersion();
         await wait(() => localStorage.getItem('wbsplash.seenRelease') === firstReleaseVersion);
         assert(localStorage.getItem('wbsplash.seenRelease') === firstReleaseVersion, 'closing the postcard records the seen version');

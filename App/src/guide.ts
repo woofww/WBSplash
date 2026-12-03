@@ -162,7 +162,12 @@ export function mountGuide() {
     // Same courtesy as the what's-new sheet: never interrupt another modal,
     // open once the way is clear.
     let platformWaits = 0;
-    const tryOpen = () => {
+    let tryOpen = () => {
+        // Native smoke drives the UI programmatically; the first-run guide
+        // must not auto-open there (its modal would block hover checks).
+        // Manual replay from Settings still works, and the seen flag is
+        // left untouched so real first runs still get the guide.
+        if ((window as unknown as { __WBSPLASH_NATIVE_SMOKE__?: boolean }).__WBSPLASH_NATIVE_SMOKE__) { pending = false; return; }
         if (!pending || document.querySelector('dialog[open]')) return;
         // The platform arrives with the async theme; wait briefly so the
         // guide shows the right modifier keys, but never block forever.

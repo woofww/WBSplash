@@ -1016,6 +1016,7 @@ fn main() {
         .on_page_load(|_window, _payload| {
             #[cfg(feature = "native-smoke")]
             if smoke_active() && _payload.event() == tauri::webview::PageLoadEvent::Finished {
+                let _ = _window.eval("window.__WBSPLASH_NATIVE_SMOKE__ = true;");
                 if std::env::var("WBSPLASH_VERIFY_PUBLISHED_UPDATE").is_ok_and(|v| v == "1") {
                     let _ = _window.eval("window.__WBSPLASH_VERIFY_UPDATE__ = true;");
                 }
@@ -1042,7 +1043,7 @@ fn setup_menu(app: &tauri::App) -> tauri::Result<()> {
     let save = MenuItem::with_id(app, "save", "保存原图", true, Some("CmdOrCtrl+S"))?;
     let save_as = MenuItem::with_id(app, "save-as", "另存为…", true, Some("CmdOrCtrl+Shift+S"))?;
     let search = MenuItem::with_id(app, "search", "搜索照片", true, Some("CmdOrCtrl+F"))?;
-    let shortcuts = MenuItem::with_id(app, "shortcuts", "键盘快捷键", true, None)?;
+    let shortcuts = MenuItem::with_id(app, "shortcuts", "键盘快捷键", true, None::<&str>)?;
     let application = Submenu::with_items(
         app,
         "WBSplash",
