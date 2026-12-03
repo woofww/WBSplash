@@ -19,7 +19,7 @@
 .photo-feedback{grid-column:1/-1;display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 14px;min-height:18px}
 .photo-info{grid-column:1/-1;border-top:1px solid #ffffff24;padding-top:8px;min-width:0}
 .photo-info summary{cursor:pointer;font-size:12px;line-height:22px;color:inherit}
-.photo-info summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.photo-info summary:focus-visible{outline:2px solid var(--focus-accent);outline-offset:3px}
 #photo-info-summary{display:inline-block;max-width:65%;margin-left:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;color:var(--photo-muted);font-size:11px}
 .photo-info-body{height:112px;overflow-y:auto;padding-top:10px;color:var(--photo-muted);font-size:12px}
 .photo-info-body>p{margin:0;line-height:20px}
