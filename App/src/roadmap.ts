@@ -8,6 +8,7 @@ export const roadmap = [
 ] as const;
 
 export const releaseHistory = [
+    {version:'0.6.1',title:'桌面预览与 Intel Mac 支持。',description:'桌面预览新增浅色 / 深色系统主题切换，正式支持 Intel Mac（x86_64）构建与自动更新清单。'},
     {version:'0.6.0',title:'把喜欢的风景收藏起来。',description:'在线和本地照片本地收藏、收藏与发现动效反馈，以及设置页更新入口整理。'},
     {version:'0.5.0',title:'让每张照片，有迹可循。',description:'照片详情、公开拍摄信息与双平台桌面预览。'},
     {version:'0.4.2',title:'先看见，自然清晰。',description:'自动清晰预览、大窗口与图库自适应，以及图片展开与收回的衔接优化。'},

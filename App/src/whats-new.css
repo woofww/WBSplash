@@ -23,3 +23,20 @@
 
 .release-heart{position:absolute;right:15px;bottom:12px;display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:#fff;color:#d65b7b;font-size:22px;box-shadow:0 3px 12px #0003}
 @media(forced-colors:active){.release-heart{background:Canvas;color:CanvasText;border:1px solid CanvasText}}
+
+.release-motion-art{height:138px;background:none;gap:20px;display:flex;justify-content:center;margin:10px 0 18px}
+.release-motion-window{width:210px;height:118px;flex:none}
+.release-card{position:absolute;bottom:14px;width:38px;height:50px;border-radius:5px;background:currentColor;opacity:.28}
+.release-card.c1{left:16px;opacity:.2}.release-card.c2{left:62px;opacity:.34}.release-card.c3{left:108px;opacity:.48}.release-card.c4{left:154px;opacity:.62}
+.release-key{position:absolute;display:grid;place-items:center;width:26px;height:26px;border-radius:6px;background:#fff;color:#365d68;font-size:12px;font-weight:600;box-shadow:0 3px 10px #0003;border:1px solid #60748033}
+.release-key.k-f{left:24px;top:14px}.release-key.k-q{left:92px;top:8px}.release-key.k-arrow{right:20px;top:18px}
+@starting-style{.release-sheet[open] .release-card{transform:translateY(14px);opacity:0}.release-sheet[open] .release-key{transform:translateY(-8px);opacity:0}}
+.release-card{transition:transform 420ms var(--ease-out),opacity 420ms var(--ease-out)}
+.release-card.c2{transition-delay:60ms}.release-card.c3{transition-delay:120ms}.release-card.c4{transition-delay:180ms}
+.release-key{transition:transform 380ms var(--ease-out),opacity 380ms var(--ease-out)}
+.release-key.k-q{transition-delay:80ms}.release-key.k-arrow{transition-delay:160ms}
+[data-motion=reduced] .release-card,[data-motion=reduced] .release-key{transition:none}
+@media(prefers-reduced-motion:reduce){.release-card,.release-key{transition:none}}
+[data-theme=dark] .release-key{background:#2c3e4c;color:#d8e5eb;border-color:#ffffff22}
+@media(forced-colors:active){.release-key{background:Canvas;color:CanvasText;border-color:CanvasText}.release-card{background:CanvasText}}
+@media(max-width:520px){.release-motion-art{gap:12px}.release-motion-window{width:165px;height:100px}.release-card{width:30px;height:42px}.release-card.c2{left:52px}.release-card.c3{left:88px}.release-card.c4{left:124px}}
