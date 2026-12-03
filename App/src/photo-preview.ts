@@ -254,8 +254,22 @@ large.onpointerup = e => { if (dragY === undefined || dragPointer !== e.pointerI
     void closePhoto(); else returnFromDrag(); };
 large.onpointercancel = e => { if (dragPointer !== e.pointerId) return; finishDrag(); returnFromDrag(); };
 large.onlostpointercapture = e => { if (dragPointer !== e.pointerId) return; finishDrag(); returnFromDrag(); };
-window.onresize = () => { finishDrag(); transition?.cancel(); transition = undefined; large.style.transform = ''; large.style.clipPath = ''; if (Number(large.style.opacity) > 0) large.style.opacity = '1'; if (modal.open)
-    fit(); clearTimeout(detailResizeTimer); detailResizeTimer = setTimeout(() => { void loadDetail(true); },250); };
+window.onresize = () => {
+    // A late WebView resize must not kill an in-progress drag: refit the
+    // frame, then repaint the current drag displacement and keep the
+    // gesture (dragY/dragPointer/dragOffset/dragBase) alive. Only the
+    // pending paint frame is dropped; the next pointermove reschedules it.
+    const dragging = dragY !== undefined;
+    if (dragFrame !== undefined) cancelAnimationFrame(dragFrame);
+    dragFrame = undefined;
+    transition?.cancel(); transition = undefined;
+    large.style.clipPath = '';
+    if (Number(large.style.opacity) > 0) large.style.opacity = '1';
+    if (modal.open) fit();
+    if (dragging && (dragOffset !== 0 || dragBase !== 'none')) paintDrag();
+    else large.style.transform = '';
+    clearTimeout(detailResizeTimer); detailResizeTimer = setTimeout(() => { void loadDetail(true); },250);
+};
 
 return {open:openPhoto,close:closePhoto,save:savePhoto,get index(){return selected;},get isOpen(){return modal.open;},get photo(){return photos()[selected];}};
 }
