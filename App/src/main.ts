@@ -32,7 +32,7 @@ const icons = { settings: '<path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/><path d
 const icon = (key: keyof typeof icons) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6">${icons[key]}</svg>`;
 document.querySelector('#app')!.innerHTML = `
 <header class="toolbar"><div class="brand"><img src="${appIcon}" alt="" class="brand-mark">WBSplash</div><nav aria-label="图库"><button id="online" class="tab selected">精选</button><button id="local" class="tab">本地图库</button><button id="topics" class="tab">专题</button></nav><div class="tools"><button id="collections" class="icon" title="导入 Collection" aria-label="导入 Collection"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="5" y="7" width="16" height="14" rx="2"></rect><path d="M17 3H3v14M9 14h8m-4-4v8"></path></svg></button><button id="cache" class="icon" title="缓存与存储" aria-label="缓存与存储">${icon('storage')}</button><button id="settings" class="icon" title="连接设置" aria-label="连接设置">${icon('settings')}</button></div></header>
-<main><div class="gallery-tools"><form id="search"><span>${icon('search')}</span><input id="query" maxlength="100" placeholder="搜索山野、海岸、建筑…" aria-label="搜索 Unsplash 照片"><button class="small" type="submit">搜索</button></form><div id="local-commands" class="local-commands hidden"><button id="directory" class="small">打开文件夹</button><button id="import" class="small">添加文件</button><span id="folder-name" class="folder-name">本地图库</span></div><span id="group-title" class="group-title hidden"></span><span id="count" class="subtle"></span></div><div id="status" role="status" aria-live="polite"></div><div id="empty" class="empty hidden"></div><div id="grid" class="grid"></div><div class="more"><button id="more" class="small hidden">继续浏览</button></div></main>
+<main><div class="gallery-tools"><form id="search"><span>${icon('search')}</span><input id="query" maxlength="100" placeholder="搜索山野、海岸、建筑…" aria-label="搜索 Unsplash 照片"><button class="small" type="submit">搜索</button></form><div id="local-commands" class="local-commands hidden"><button id="directory" class="small">打开文件夹</button><button id="import" class="small">添加文件</button><span id="folder-name" class="folder-name">本地图库</span></div><span id="group-title" class="group-title hidden"></span><span id="count" class="subtle"></span></div><div id="status" role="status" aria-live="polite"></div><div id="empty" class="empty hidden"></div><div id="grid" class="grid" role="group" aria-label="照片网格，可用方向键浏览，F 键收藏"></div><div class="more"><button id="more" class="small hidden">继续浏览</button></div></main>
 <dialog id="preview" class="preview" aria-label="照片预览"><button id="close-preview" class="icon close" aria-label="关闭预览">${icon('close')}</button><div id="preview-status" class="preview-status" role="status"></div><img id="large" alt="" draggable="false"><footer class="photo-bar"><div class="photo-caption"><h2 id="photo-title"></h2><div class="photo-credit"><span id="credit-label">摄影</span><button id="author" class="text"></button><span id="local-origin" class="hidden"></span><span id="source-separator" aria-hidden="true">·</span><button id="source" class="text">Unsplash</button></div><div class="photo-facts"><span>原始尺寸</span><span id="dimensions"></span></div></div><div class="photo-tools"><div class="photo-navigation" role="group" aria-label="浏览照片"><button id="prev" class="icon" aria-label="上一张">‹</button><span id="position" aria-live="polite"></span><button id="next" class="icon" aria-label="下一张">›</button></div><div class="photo-actions"><button id="save" class="primary">${icon('download')}保存原图</button><button id="save-as" class="icon" title="另存为…" aria-label="另存为…">…</button></div></div><div class="photo-feedback"><p id="save-status" role="status" aria-live="polite"></p></div></footer></dialog>
 <dialog id="preferences" class="sheet" aria-labelledby="settings-title"><div class="sheet-heading"><h2 id="settings-title">连接设置</h2><button id="close-settings" class="icon" aria-label="关闭设置">${icon('close')}</button></div><p>连接 Unsplash，发现更多摄影作品。</p><form id="key-form"><label for="key">Access Key</label><input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴你的 Access Key"><p class="hint">密钥仅在本机使用，保存到系统凭据库。无需 Secret Key。</p><div class="row"><button id="connect" class="primary" type="submit">保存并连接</button><button id="forget" class="quiet" type="button">移除密钥</button></div></form><p id="connection-status" role="status" aria-live="polite"></p></dialog>
 <dialog id="storage" class="sheet" aria-labelledby="storage-title"><div class="sheet-heading"><h2 id="storage-title">缓存与存储</h2><button id="close-cache" class="icon" aria-label="关闭缓存管理">${icon('close')}</button></div><p>把空间留给喜欢的照片。</p><div class="storage-total"><span>可清理缓存</span><strong id="cache-total">正在读取…</strong></div><div class="storage-row"><span>本地缩略图与预览缓存</span><span id="image-size">—</span></div><div class="storage-row"><span>图库请求缓存</span><span id="metadata-size">—</span></div><p class="hint">清理应用生成的图片预览和图库请求数据，源图、已保存照片与连接密钥保留。系统 WebView 的网络缓存由系统管理，不计入此处。</p><button id="clear-cache" class="primary" disabled>清理缓存</button><p id="cache-status" role="status" aria-live="polite"></p></dialog>`;
@@ -94,6 +94,23 @@ const bytes = (n: number) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).t
 function status(text: string, error = false) { $('status').textContent = text; $('status').className = error ? 'error' : ''; }
 let imageLoader: ReturnType<typeof mountLazyImages> | undefined;
 const closeHoverPreview = mountHoverPreview($('grid'));
+// Roving tabindex: the photo grid is a single Tab stop and arrow keys move inside it.
+let gridRovingKey: string | undefined;
+const gridItems = () => [...$('grid').querySelectorAll<HTMLButtonElement>('.photo:not([disabled]),[data-relocate]:not([disabled])')];
+const gridItemKey = (item: HTMLElement) => item.dataset.index !== undefined ? `photo:${item.dataset.index}` : `relocate:${item.dataset.relocate}`;
+function applyGridTabindex() {
+    const items = gridItems();
+    const active = items.find(item => gridItemKey(item) === gridRovingKey) ?? items[0];
+    for (const item of $('grid').querySelectorAll<HTMLButtonElement>('.photo,[data-relocate],.favorite-toggle')) item.tabIndex = -1;
+    if (active) active.tabIndex = 0;
+    return active;
+}
+function captureGridFocus() {
+    const focused = document.activeElement as HTMLElement | null;
+    const article = focused && $('grid').contains(focused) ? focused.closest('article') : null;
+    const item = article?.querySelector<HTMLElement>('.photo,[data-relocate]');
+    return item ? gridItemKey(item) : undefined;
+}
 function paint(_append = false) {
     closeHoverPreview();
     const list = photos();
@@ -111,8 +128,11 @@ function paint(_append = false) {
     $<HTMLButtonElement>('more').disabled = loading;
     $('count').textContent = list.length ? `${list.length} 张作品` : '';
     const cards = list.map((p, i) => ({key:p.id, html:`<article>${p.missing?`<div class="favorite-missing"><p>${escape(p.title)}<br>源文件已移动或无法读取</p><button class="text" data-relocate="${escape(p.id)}">重新定位</button></div>`:`<button class="photo" data-index="${i}" aria-label="预览 ${escape(p.title)}" style="background:${p.color}"><img data-src="${escape(p.local ? p.thumb : displayImage(p.thumb, false, saveData))}" data-alt="${escape(p.title)}" alt="" loading="eager" decoding="async"><span class="view-hint">查看照片</span></button>`}<button class="favorite-toggle" data-favorite-id="${escape(p.id)}" aria-label="收藏照片" aria-pressed="false">${heart}</button><div class="caption"><span title="${escape(p.title)}">${escape(p.title)}</span><span>${credit(p, i)}</span></div></article>`}));
+    const lostGridFocus = captureGridFocus();
     renderGallery($('grid'), cards);
     for(const button of $('grid').querySelectorAll<HTMLButtonElement>('.photo'))button.disabled=section==='favorites'&&loading;
+    const rovingItem = applyGridTabindex();
+    if (lostGridFocus !== undefined && document.activeElement === document.body && rovingItem) { const item = gridItems().find(i => gridItemKey(i) === lostGridFocus) ?? rovingItem; item.focus({ preventScroll: true }); }
     favoriteControls.refreshButtons();
     $('empty').classList.toggle('hidden', (list.length > 0 && !(section==='favorites'&&favoritesError)) || loading);
     $('empty').innerHTML = section === 'favorites' ? favoritesError?'<h2>暂时无法读取收藏</h2><p>原收藏记录未改动，请重试。</p><button id="retry-favorites" class="quiet favorites-retry">重试读取</button>':'<h2>把喜欢的风景，留在这里。</h2><p>点击照片上的爱心即可收藏，取消收藏不会删除照片。</p>' : section === 'local' ? '<h2>你的照片，也值得好好看。</h2><p>打开一个图片文件夹，包含子目录；也可单独添加文件。</p>' : '<h2>下一片风景，等你发现。</h2><p>配置连接后开始浏览，也可以先添加本地照片。</p>';
@@ -234,6 +254,42 @@ const author = (e.target as HTMLElement).closest<HTMLElement>('[data-author],[da
     if (image?.dataset.imageState === 'failed') { imageLoader?.retry(image); return; }
     void preview.open(Number(target.dataset.index), target);
 } };
+$('grid').addEventListener('focusin', event => {
+    const item = (event.target as HTMLElement).closest('article')?.querySelector<HTMLElement>('.photo,[data-relocate]');
+    if (item) { gridRovingKey = gridItemKey(item); applyGridTabindex(); }
+});
+$('grid').addEventListener('keydown', event => {
+    const article = (event.target as HTMLElement).closest('article');
+    const current = article?.querySelector<HTMLButtonElement>('.photo:not([disabled]),[data-relocate]:not([disabled])');
+    if (!current) return;
+    const items = gridItems();
+    const index = items.indexOf(current);
+    if (index < 0) return;
+    if ((event.key === 'f' || event.key === 'F') && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        const photo = current.dataset.index !== undefined ? photos()[Number(current.dataset.index)] : photos().find(p => p.id === current.dataset.relocate);
+        if (photo) { event.preventDefault(); void favoriteControls.toggle(photo, false); }
+        return;
+    }
+    const columns = Math.max(1, getComputedStyle($('grid')).gridTemplateColumns.split(' ').filter(Boolean).length);
+    const row = Math.floor(index / columns), lastRow = Math.floor((items.length - 1) / columns);
+    let next: number | undefined;
+    switch (event.key) {
+        case 'ArrowRight': next = index + 1; break;
+        case 'ArrowLeft': next = index - 1; break;
+        case 'ArrowDown': next = index + columns < items.length ? index + columns : row < lastRow ? items.length - 1 : undefined; break;
+        case 'ArrowUp': next = index - columns >= 0 ? index - columns : row > 0 ? index % columns : undefined; break;
+        case 'Home': next = 0; break;
+        case 'End': next = items.length - 1; break;
+        default: return;
+    }
+    event.preventDefault();
+    if (next === undefined || next < 0 || next >= items.length || next === index) return;
+    const item = items[next];
+    gridRovingKey = gridItemKey(item);
+    applyGridTabindex();
+    item.focus({ preventScroll: true });
+    item.scrollIntoView({ block: 'nearest' });
+});
 const preview=mountPhotoPreview({api,photos,saveData:()=>saveData,canOpen:()=>!(section==='favorites'&&loading),closeHoverPreview,
     onOpen:()=>favoriteControls.refreshButtons(),
     onClose:origin=>{scrollLoading.check();if(section==='favorites'){const kept=favoritePhotos.filter(p=>favorites.has(p.id));if(kept.length!==favoritePhotos.length){favoritePhotos=kept;paint();if(!origin?.isConnected)$('favorites').focus();}}},
@@ -442,6 +498,28 @@ $('settings-title').textContent = '设置';
 $('settings').setAttribute('aria-label', '设置');
 $('settings').title = '设置';
 function applyTheme(theme: SystemTheme) { updateAppearance?.(theme); $('search').classList.toggle('hidden', section !== 'online' || !searchOpen); }
+function handleCommand(command: string) {
+    if (command === 'directory') { switchSection('local'); $('directory').click(); }
+    else if (command === 'settings') $('settings').click();
+    else if (command === 'save' && preview.isOpen) void preview.save();
+    else if (command === 'save-as' && preview.isOpen) void preview.save(true);
+    else if (command === 'search') { if (section !== 'online') switchSection('online'); searchOpen = true; paint(); $('open-search').setAttribute('aria-expanded', 'true'); const query = $<HTMLInputElement>('query'); query.focus(); query.select(); }
+    else if (command === 'close') { if (preview.isOpen) void preview.close(); else if (api) void api.windowControl('close').catch(e => status(errorText(e), true)); }
+}
+// Windows has no native menu, so mirror the macOS menu commands with Ctrl shortcuts.
+// macOS dispatches the same commands from its native menu (Cmd), so this layer stays off there.
+document.addEventListener('keydown', event => {
+    if (document.documentElement.dataset.platform === 'macos') return;
+    if (!event.ctrlKey || event.metaKey || event.altKey) return;
+    if (!['KeyO', 'KeyS', 'KeyF', 'KeyW', 'Comma'].includes(event.code)) return;
+    if ([...document.querySelectorAll('dialog')].some(d => d.open && d.id !== 'preview')) return;
+    event.preventDefault();
+    if (event.code === 'KeyW') { handleCommand('close'); return; }
+    if (preview.isOpen) { if (event.code === 'KeyS') handleCommand(event.shiftKey ? 'save-as' : 'save'); return; }
+    if (event.code === 'KeyO') handleCommand('directory');
+    else if (event.code === 'Comma') handleCommand('settings');
+    else if (event.code === 'KeyF') handleCommand('search');
+});
 paint();
 if (!api) {
     status('请从 WBSplash 桌面应用打开此界面，浏览器预览无法访问系统功能。', true);
@@ -450,7 +528,7 @@ else {
     mountUpdater(api);
     void api.theme().then(applyTheme).catch(e => status(errorText(e), true));
     api.onTheme(applyTheme);
-    api.onCommand(command => { if (command === 'directory') { switchSection('local'); $('directory').click(); } else if (command === 'settings') $('settings').click(); else if (command === 'save' && preview.isOpen) void preview.save(); else if (command === 'save-as' && preview.isOpen) void preview.save(true); });
+    api.onCommand(handleCommand);
     void api.connection().then(c => { if (c.configured)
         void load();
     else {

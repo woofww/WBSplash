@@ -12,7 +12,7 @@
 .sheet .theme-option input{position:absolute;opacity:0;width:1px;height:1px;padding:0;margin:0}
 .theme-option span{padding:7px 14px;border:1px solid var(--line);border-radius:6px;font-size:13px}
 .theme-option input:checked+span{background:var(--soft);border-color:var(--accent);box-shadow:inset 0 -2px var(--accent)}
-.theme-option input:focus-visible+span{outline:2px solid var(--accent);outline-offset:3px}
+.theme-option input:focus-visible+span{outline:2px solid var(--focus-accent);outline-offset:3px}
 .theme-option input:disabled+span{opacity:.6}
 .appearance-settings .browse-setting{padding-top:14px;margin-top:16px;justify-content:space-between}
 .appearance-settings .browse-setting>div{flex:1}
