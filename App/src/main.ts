@@ -18,7 +18,8 @@ import { mountScrollLoading } from './scroll-loading';
 import { displayImage } from './display-image';
 import { heart } from './favorites';
 import { mountFavoriteControls } from './favorite-controls';
-import { mountDiscoveryFeedback } from './ui-motion';
+import { animate, mountDiscoveryFeedback, motionLevel, spring } from './ui-motion';
+import { beginGridFlip, forceEnter } from './grid-motion';
 import { mountUpdater } from './updater';
 import { mountAppearance, type AppearancePreferences, type SystemTheme } from './appearance';
 import appIcon from '../assets/icon.svg?url';
@@ -112,6 +113,54 @@ function captureGridFocus() {
     const item = article?.querySelector<HTMLElement>('.photo,[data-relocate]');
     return item ? gridItemKey(item) : undefined;
 }
+// Sliding tab indicator: a single element glides under the selected tab.
+// Windows renders it as the accent underline, macOS as the segmented pill (CSS).
+const tabNav = document.querySelector<HTMLElement>('nav')!;
+tabNav.setAttribute('role', 'tablist');
+const tabIndicator = document.createElement('span');
+tabIndicator.className = 'tab-indicator';
+tabIndicator.setAttribute('aria-hidden', 'true');
+tabNav.prepend(tabIndicator);
+tabNav.classList.add('has-indicator');
+let indicatorControl: ReturnType<typeof animate> | undefined;
+let indicatorPos = { x: 0, w: 0, ready: false };
+function syncTabIndicator(animated = true) {
+    const tabs = [...tabNav.querySelectorAll<HTMLButtonElement>('.tab')];
+    for (const t of tabs) { t.setAttribute('role', 'tab'); t.setAttribute('aria-selected', String(t.classList.contains('selected'))); }
+    const sel = tabs.find(t => t.classList.contains('selected')) ?? tabs[0];
+    if (!sel) return;
+    for (const t of tabs) t.tabIndex = t === sel ? 0 : -1;
+    const x = sel.offsetLeft, w = sel.offsetWidth;
+    indicatorControl?.cancel();
+    if (!animated || !indicatorPos.ready || motionLevel() !== 'full') {
+        tabIndicator.style.transform = `translateX(${x}px)`;
+        tabIndicator.style.width = `${w}px`;
+        indicatorPos = { x, w, ready: true };
+        return;
+    }
+    const from = indicatorPos;
+    indicatorPos = { x, w, ready: true };
+    indicatorControl = animate(tabIndicator,
+        { transform: [`translateX(${from.x}px)`, `translateX(${x}px)`], width: [`${from.w}px`, `${w}px`] },
+        { type: spring, duration: .45, bounce: .16 });
+}
+new ResizeObserver(() => syncTabIndicator(false)).observe(tabNav);
+// Manual-activation tablist: arrows move focus, Enter/Space activates (native click),
+// so arrowing onto 发现 never pops its dialog by surprise.
+tabNav.addEventListener('keydown', event => {
+    const tabs = [...tabNav.querySelectorAll<HTMLButtonElement>('.tab')];
+    const i = tabs.indexOf(document.activeElement as HTMLButtonElement);
+    if (i < 0) return;
+    const next = event.key === 'ArrowRight' ? tabs[(i + 1) % tabs.length]
+        : event.key === 'ArrowLeft' ? tabs[(i - 1 + tabs.length) % tabs.length]
+        : event.key === 'Home' ? tabs[0]
+        : event.key === 'End' ? tabs[tabs.length - 1] : undefined;
+    if (next) { event.preventDefault(); next.focus(); }
+});
+tabNav.addEventListener('focusin', event => {
+    const t = (event.target as HTMLElement).closest<HTMLButtonElement>('.tab');
+    if (t) for (const tab of tabNav.querySelectorAll<HTMLButtonElement>('.tab')) tab.tabIndex = tab === t ? 0 : -1;
+});
 function paint(_append = false) {
     closeHoverPreview();
     const list = photos();
@@ -130,7 +179,10 @@ function paint(_append = false) {
     $('count').textContent = list.length ? `${list.length} 张作品` : '';
     const cards = list.map((p, i) => ({key:p.id, html:`<article>${p.missing?`<div class="favorite-missing"><p>${escape(p.title)}<br>源文件已移动或无法读取</p><button class="text" data-relocate="${escape(p.id)}">重新定位</button></div>`:`<button class="photo" data-index="${i}" aria-label="预览 ${escape(p.title)}" style="background:${p.color}"><img data-src="${escape(p.local ? p.thumb : displayImage(p.thumb, false, saveData))}" data-alt="${escape(p.title)}" alt="" loading="eager" decoding="async"><span class="view-hint">查看照片</span></button>`}<button class="favorite-toggle" data-favorite-id="${escape(p.id)}" aria-label="收藏照片" aria-pressed="false">${heart}</button><div class="caption"><span title="${escape(p.title)}">${escape(p.title)}</span><span>${credit(p, i)}</span></div></article>`}));
     const lostGridFocus = captureGridFocus();
+    const finishGridFlip = beginGridFlip($('grid'));
     renderGallery($('grid'), cards);
+    finishGridFlip(_append);
+    syncTabIndicator();
     for(const button of $('grid').querySelectorAll<HTMLButtonElement>('.photo'))button.disabled=section==='favorites'&&loading;
     const rovingItem = applyGridTabindex();
     if (lostGridFocus !== undefined && document.activeElement === document.body && rovingItem) { const item = gridItems().find(i => gridItemKey(i) === lostGridFocus) ?? rovingItem; item.focus({ preventScroll: true }); }
@@ -256,6 +308,7 @@ const author = (e.target as HTMLElement).closest<HTMLElement>('[data-author],[da
     void preview.open(Number(target.dataset.index), target);
 } };
 $('grid').addEventListener('focusin', event => {
+    forceEnter(event.target as HTMLElement);
     const item = (event.target as HTMLElement).closest('article')?.querySelector<HTMLElement>('.photo,[data-relocate]');
     if (item) { gridRovingKey = gridItemKey(item); applyGridTabindex(); }
 });

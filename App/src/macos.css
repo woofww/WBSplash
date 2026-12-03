@@ -57,3 +57,7 @@
 [data-platform=macos][data-material=solid] .photo-bar{background:#252529}
 @media(prefers-reduced-transparency:reduce){[data-platform=macos] .toolbar{background:#f5f5f7}[data-platform=macos][data-theme=dark] .toolbar{background:#242426}[data-platform=macos] .sheet,[data-platform=macos] .photo-bar,[data-platform=macos] .preview::backdrop{backdrop-filter:none}[data-platform=macos] .photo-bar{background:#252529}}
 @media(forced-colors:active){:root[data-platform=macos],[data-platform=macos] body,[data-platform=macos] .toolbar,[data-platform=macos] .sheet{background:Canvas;color:CanvasText}[data-platform=macos] .tab.selected{outline:1px solid Highlight}}
+
+/* macOS: indicator is the segmented-control pill */
+[data-platform=macos] .tab-indicator{top:3px;height:calc(100% - 6px);border-radius:18px;background:var(--mac-selected);box-shadow:var(--mac-shadow)}
+[data-platform=macos] nav.has-indicator .tab.selected{background:transparent;box-shadow:none}

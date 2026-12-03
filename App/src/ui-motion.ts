@@ -1,14 +1,33 @@
 import { animate } from 'motion/mini';
 import { spring } from 'motion-dom';
 export { animate, spring };
-export function motionEnabled(){return !document.hidden && document.documentElement.dataset.motion!=='reduced' && !matchMedia('(prefers-reduced-motion: reduce)').matches;}
+export type MotionPreference = 'system' | 'full' | 'compact';
+export type MotionLevel = 'full' | 'compact' | 'off';
+// The preference lives on <html data-motion-preference> (written by appearance.ts),
+// so this module stays decoupled from settings persistence.
+function motionPreference(): MotionPreference {
+    const value = document.documentElement.dataset.motionPreference;
+    return value === 'full' || value === 'compact' ? value : 'system';
+}
+// full: choreographed motion. compact: fades only (grid/tab skip transform work).
+// off: no animation. 'system' follows the OS reduced-motion setting; an explicit
+// 'full' choice by the user overrides it.
+export function motionLevel(): MotionLevel {
+    if (document.hidden) return 'off';
+    const preference = motionPreference();
+    if (preference === 'compact') return 'compact';
+    if (preference === 'full') return 'full';
+    const reduced = document.documentElement.dataset.motion === 'reduced' || matchMedia('(prefers-reduced-motion: reduce)').matches;
+    return reduced ? 'off' : 'full';
+}
+export function motionEnabled() { return motionLevel() === 'full'; }
 export const feedbackSpring={type:spring,duration:.35,bounce:.3};
 export const feedbackEase=[.23,1,.32,1] as const;
 export function watchMotionPreference(cancel:()=>void){
     const media=matchMedia('(prefers-reduced-motion: reduce)');
-    const update=()=>{if(!motionEnabled())cancel();};
+    const update=()=>{cancel();};
     media.addEventListener('change',update);
-    new MutationObserver(update).observe(document.documentElement,{attributes:true,attributeFilter:['data-motion']});
+    new MutationObserver(update).observe(document.documentElement,{attributes:true,attributeFilter:['data-motion','data-motion-preference']});
 }
 export function mountDiscoveryFeedback(root:HTMLElement){
     const active=new Map<HTMLElement,ReturnType<typeof animate>>();let pointer=false;

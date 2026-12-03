@@ -1,4 +1,5 @@
-export type AppearancePreferences = { mode: 'system' | 'light' | 'dark'; glass: boolean; highContrast: boolean };
+export type MotionPreference = 'system' | 'full' | 'compact';
+export type AppearancePreferences = { mode: 'system' | 'light' | 'dark'; glass: boolean; highContrast: boolean; motion: MotionPreference };
 export type SystemTheme = {
     platform?: 'windows' | 'macos'; dark: boolean; accent: string; onAccent: string; reducedMotion: boolean;
     material?: 'acrylic' | 'liquid-glass' | 'vibrancy' | 'solid'; materialReason?: string;
@@ -18,12 +19,13 @@ export function materialStatus(theme: SystemTheme): string {
 
 export function mountAppearance(api: {setAppearance(value: AppearancePreferences): Promise<SystemTheme>}) {
     const preferences = document.getElementById('preferences')!;
-    preferences.querySelector('.sheet-heading')!.insertAdjacentHTML('afterend', `<section class="appearance-settings" aria-labelledby="appearance-title"><h3 id="appearance-title">外观</h3><fieldset class="theme-options"><legend>主题</legend>${[['system','跟随系统'],['light','浅色'],['dark','深色']].map(([value,label])=>`<label class="theme-option"><input type="radio" name="appearance-mode" value="${value}"><span>${label}</span></label>`).join('')}</fieldset><div class="browse-setting"><div><label for="appearance-glass">窗口毛玻璃</label><p id="glass-hint" class="hint">使用系统原生材质，照片保持清晰。</p></div><input id="appearance-glass" type="checkbox" role="switch" aria-describedby="glass-hint"></div><div class="browse-setting"><div><label for="appearance-contrast">深色高对比度</label><p class="hint" id="contrast-hint">深色时使用黑底、亮文字和清晰边界，并暂停毛玻璃。</p></div><input id="appearance-contrast" type="checkbox" role="switch" aria-describedby="contrast-hint"></div><p id="appearance-status" class="hint" role="status" aria-live="polite"></p></section>`);
+    preferences.querySelector('.sheet-heading')!.insertAdjacentHTML('afterend', `<section class="appearance-settings" aria-labelledby="appearance-title"><h3 id="appearance-title">外观</h3><fieldset class="theme-options"><legend>主题</legend>${[['system','跟随系统'],['light','浅色'],['dark','深色']].map(([value,label])=>`<label class="theme-option"><input type="radio" name="appearance-mode" value="${value}"><span>${label}</span></label>`).join('')}</fieldset><div class="browse-setting"><div><label for="appearance-glass">窗口毛玻璃</label><p id="glass-hint" class="hint">使用系统原生材质，照片保持清晰。</p></div><input id="appearance-glass" type="checkbox" role="switch" aria-describedby="glass-hint"></div><div class="browse-setting"><div><label for="appearance-contrast">深色高对比度</label><p class="hint" id="contrast-hint">深色时使用黑底、亮文字和清晰边界，并暂停毛玻璃。</p></div><input id="appearance-contrast" type="checkbox" role="switch" aria-describedby="contrast-hint"></div><fieldset class="theme-options"><legend>动效</legend>${[['system','跟随系统'],['full','完整'],['compact','精简']].map(([value,label])=>`<label class="theme-option"><input type="radio" name="appearance-motion" value="${value}"><span>${label}</span></label>`).join('')}</fieldset><p class="hint" id="motion-hint">完整包含入场与重排动画；精简只保留淡入淡出，低性能电脑更流畅。帧率不足时完整模式也会自动降级。</p><p id="appearance-status" class="hint" role="status" aria-live="polite"></p></section>`);
     const modes = [...document.querySelectorAll<HTMLInputElement>('input[name=appearance-mode]')];
+    const motions = [...document.querySelectorAll<HTMLInputElement>('input[name=appearance-motion]')];
     const glass = document.getElementById('appearance-glass') as HTMLInputElement;
     const contrast = document.getElementById('appearance-contrast') as HTMLInputElement;
     const status = document.getElementById('appearance-status')!;
-    const controls = [...modes, glass, contrast];
+    const controls = [...modes, ...motions, glass, contrast];
     let revision = -1;
     let last: SystemTheme | undefined;
     let saving = false;
@@ -45,12 +47,15 @@ export function mountAppearance(api: {setAppearance(value: AppearancePreferences
         root.dataset.material = theme.material || 'solid';
         root.dataset.theme = theme.dark ? 'dark' : 'light';
         root.dataset.contrast = theme.contrast ? 'high' : 'normal';
-        root.dataset.motion = theme.reducedMotion ? 'reduced' : 'normal';
+        const motionPref = theme.preferences?.motion ?? 'system';
+        root.dataset.motionPreference = motionPref;
+        root.dataset.motion = motionPref === 'system' && theme.reducedMotion ? 'reduced' : 'normal';
         root.style.setProperty('--accent', theme.accent);
         root.style.setProperty('--on-accent', theme.onAccent);
         root.style.colorScheme = theme.dark ? 'dark' : 'light';
-        const value = theme.preferences ?? {mode:'system',glass:true,highContrast:false};
+        const value = theme.preferences ?? {mode:'system',glass:true,highContrast:false,motion:'system' as MotionPreference};
         for (const radio of modes) radio.checked = radio.value === value.mode;
+        for (const radio of motions) radio.checked = radio.value === (value.motion ?? 'system');
         glass.checked = value.glass;
         contrast.checked = value.highContrast;
         document.getElementById('glass-hint')!.textContent = materialStatus(theme);
@@ -58,7 +63,7 @@ export function mountAppearance(api: {setAppearance(value: AppearancePreferences
     };
     const save = async () => {
         if (saving || !last) return;
-        const value: AppearancePreferences = {mode:modes.find(input=>input.checked)!.value as AppearancePreferences['mode'],glass:glass.checked,highContrast:contrast.checked};
+        const value: AppearancePreferences = {mode:modes.find(input=>input.checked)!.value as AppearancePreferences['mode'],glass:glass.checked,highContrast:contrast.checked,motion:(motions.find(input=>input.checked)?.value ?? 'system') as MotionPreference};
         saving = true;
         for (const input of controls) input.disabled = true;
         status.textContent = '正在应用外观…';
