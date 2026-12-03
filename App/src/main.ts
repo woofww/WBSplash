@@ -24,6 +24,7 @@ import { mountAppearance, type AppearancePreferences, type SystemTheme } from '.
 import appIcon from '../assets/icon.svg?url';
 import type { Photo,Group,Topic,Connection } from './types';
 import { mountPhotoPreview } from './photo-preview';
+import { mountGuide, openShortcuts, emptyShortcutHint, refreshEmptyHint } from './guide';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 mountLightDismiss();
 const escape = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
@@ -135,7 +136,7 @@ function paint(_append = false) {
     if (lostGridFocus !== undefined && document.activeElement === document.body && rovingItem) { const item = gridItems().find(i => gridItemKey(i) === lostGridFocus) ?? rovingItem; item.focus({ preventScroll: true }); }
     favoriteControls.refreshButtons();
     $('empty').classList.toggle('hidden', (list.length > 0 && !(section==='favorites'&&favoritesError)) || loading);
-    $('empty').innerHTML = section === 'favorites' ? favoritesError?'<h2>暂时无法读取收藏</h2><p>原收藏记录未改动，请重试。</p><button id="retry-favorites" class="quiet favorites-retry">重试读取</button>':'<h2>把喜欢的风景，留在这里。</h2><p>点击照片上的爱心即可收藏，取消收藏不会删除照片。</p>' : section === 'local' ? '<h2>你的照片，也值得好好看。</h2><p>打开一个图片文件夹，包含子目录；也可单独添加文件。</p>' : '<h2>下一片风景，等你发现。</h2><p>配置连接后开始浏览，也可以先添加本地照片。</p>';
+    $('empty').innerHTML = (section === 'favorites' ? favoritesError?'<h2>暂时无法读取收藏</h2><p>原收藏记录未改动，请重试。</p><button id="retry-favorites" class="quiet favorites-retry">重试读取</button>':'<h2>把喜欢的风景，留在这里。</h2><p>点击照片上的爱心即可收藏，取消收藏不会删除照片。</p>' : section === 'local' ? '<h2>你的照片，也值得好好看。</h2><p>打开一个图片文件夹，包含子目录；也可单独添加文件。</p>' : '<h2>下一片风景，等你发现。</h2><p>配置连接后开始浏览，也可以先添加本地照片。</p>') + (section === 'favorites' && favoritesError ? '' : `<p class="empty-hint">${emptyShortcutHint()}</p>`);
     if (imageLoader) imageLoader.observe(); else imageLoader = mountLazyImages($('grid'));
     queueMicrotask(() => scrollLoading.check());
 }
@@ -497,7 +498,7 @@ const updateAppearance = api ? mountAppearance(api) : undefined;
 $('settings-title').textContent = '设置';
 $('settings').setAttribute('aria-label', '设置');
 $('settings').title = '设置';
-function applyTheme(theme: SystemTheme) { updateAppearance?.(theme); $('search').classList.toggle('hidden', section !== 'online' || !searchOpen); }
+function applyTheme(theme: SystemTheme) { updateAppearance?.(theme); refreshEmptyHint(); $('search').classList.toggle('hidden', section !== 'online' || !searchOpen); }
 function handleCommand(command: string) {
     if (command === 'directory') { switchSection('local'); $('directory').click(); }
     else if (command === 'settings') $('settings').click();
@@ -505,6 +506,7 @@ function handleCommand(command: string) {
     else if (command === 'save-as' && preview.isOpen) void preview.save(true);
     else if (command === 'search') { if (section !== 'online') switchSection('online'); searchOpen = true; paint(); $('open-search').setAttribute('aria-expanded', 'true'); const query = $<HTMLInputElement>('query'); query.focus(); query.select(); }
     else if (command === 'close') { if (preview.isOpen) void preview.close(); else if (api) void api.windowControl('close').catch(e => status(errorText(e), true)); }
+    else if (command === 'shortcuts') openShortcuts();
 }
 // Windows has no native menu, so mirror the macOS menu commands with Ctrl shortcuts.
 // macOS dispatches the same commands from its native menu (Cmd), so this layer stays off there.
@@ -520,6 +522,7 @@ document.addEventListener('keydown', event => {
     else if (event.code === 'Comma') handleCommand('settings');
     else if (event.code === 'KeyF') handleCommand('search');
 });
+mountGuide();
 paint();
 if (!api) {
     status('请从 WBSplash 桌面应用打开此界面，浏览器预览无法访问系统功能。', true);
