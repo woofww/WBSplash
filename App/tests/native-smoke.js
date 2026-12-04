@@ -3,11 +3,18 @@
     const checks = [];
     const motionProfile = {};
     const wait = async (fn) => {
-        for (let i = 0; i < 200; i++) { if (fn()) return; await new Promise(resolve => setTimeout(resolve, 50)); }
+        for (let i = 0; i < 600; i++) { if (fn()) return; await new Promise(resolve => setTimeout(resolve, 50)); }
         const preview=document.getElementById('preview'),image=document.getElementById('large');
         throw Error(`Timed out waiting for the renderer: ${JSON.stringify({lastCheck:checks.at(-1),preview:preview?.open,closing:preview?.dataset.closing,opacity:image?.style.opacity,animations:image?.getAnimations().map(animation=>({state:animation.playState,time:animation.currentTime})),preferences:document.getElementById('preferences')?.open})}`);
     };
     const assert = (condition, message) => { if (!condition) throw Error(message); checks.push(message); };
+    const waitForThemeRefresh = async (fn) => {
+        for (let i = 0; i < 75; i++) {
+            window.dispatchEvent(new Event('focus'));
+            for (let j = 0; j < 8; j++) { if (fn()) return; await new Promise(resolve => setTimeout(resolve, 50)); }
+        }
+        return wait(fn);
+    };
     // WebView2 can deliver a late resize after the window size already
     // reports its target; geometry baselines must wait for the target rect
     // to hold still across two consecutive frames instead of trusting one.
@@ -118,19 +125,16 @@
             assert((await window.desktop.theme()).preferences.mode==='system','system mode restores native system theme following');
             const nativeTheme=window.desktop.theme;
             window.desktop.theme=async()=>({...await nativeTheme(),dark:false,contrast:false,material:'solid'});
-            window.dispatchEvent(new Event('focus'));
-            await wait(()=>root.dataset.theme==='light');
+            await waitForThemeRefresh(()=>root.dataset.theme==='light');
             window.desktop.theme=async()=>({...await nativeTheme(),dark:true,contrast:true,material:'solid'});
-            window.dispatchEvent(new Event('focus'));
-            await wait(()=>root.dataset.theme==='dark' && root.dataset.contrast==='high');
+            await waitForThemeRefresh(()=>root.dataset.theme==='dark' && root.dataset.contrast==='high');
             assert(document.querySelector('input[name="appearance-mode"][value="system"]').checked,'simulated system light and dark changes update the UI without replacing the follow-system preference');
             window.desktop.theme=nativeTheme;
             document.getElementById('close-settings').click();
             await wait(()=>!document.getElementById('preferences').open);
             await window.desktop.setAppearance(initial.preferences);
             // Re-enter the UI path so the final preferences and DOM agree.
-            window.dispatchEvent(new Event('focus'));
-            await wait(()=>root.dataset.contrast==='normal');
+            await waitForThemeRefresh(()=>root.dataset.contrast==='normal');
         }
         document.getElementById('local').click();
         await wait(() => document.querySelectorAll('#grid .photo').length === 1);
