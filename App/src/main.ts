@@ -28,6 +28,11 @@ import { mountPhotoPreview } from './photo-preview';
 import { mountGuide, openShortcuts, emptyShortcutHint, refreshEmptyHint } from './guide';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 mountLightDismiss();
+// Keep the gallery still while any modal dialog is open: wheel events over a
+// sheet (or its backdrop) must not chain through to the page behind it.
+const syncDialogScrollLock = () => { document.body.style.overflow = document.querySelector('dialog[open]') ? 'hidden' : ''; };
+new MutationObserver(syncDialogScrollLock).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
+syncDialogScrollLock();
 const escape = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const credit = (p: Photo, i: number) => p.local ? escape(p.author) : `<button class="credit text" data-author="${i}">${escape(p.author)}</button> / <button class="credit text" data-source="${i}">Unsplash</button>`;
 const icons = { settings: '<path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/><path d="m9 3-1 3-3 1-2 5 2 5 3 1 1 3h6l1-3 3-1 2-5-2-5-3-1-1-3Z"/>', storage: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 4 16 4 16 0V5M4 12v7c0 4 16 4 16 0v-7"/>', close: '<path d="m6 6 12 12M6 18 18 6"/>', download: '<path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/>', search: '<circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/>' };
