@@ -36,15 +36,18 @@
 [data-platform=macos] .choice{border:1px solid var(--line);border-radius:14px;background:var(--mac-surface);color:inherit}
 [data-platform=macos] .preview::backdrop{background:#ebebedc9;backdrop-filter:blur(18px)}
 [data-platform=macos][data-theme=dark] .preview::backdrop{background:#171719c9}
-[data-platform=macos] .preview .close{top:14px;right:18px;width:32px;height:32px;border:1px solid var(--line);border-radius:50%;background:var(--mac-surface);color:inherit;box-shadow:var(--mac-shadow)}
+[data-platform=macos] .preview .close{top:14px;right:18px;width:32px;height:32px;border:1px solid var(--line);border-radius:50%;background:var(--mac-surface);color:#202124;box-shadow:var(--mac-shadow)}
+[data-platform=macos][data-theme=dark] .preview .close{color:#f1f1f3}
 [data-platform=macos] .preview>img{border-radius:10px}
 [data-platform=macos] .photo-bar{left:20px;right:20px;bottom:18px;padding:14px 18px;border-radius:24px;border:1px solid #ffffff25;background:#252529d9;color:#f5f5f7;backdrop-filter:blur(24px) saturate(1.2);box-shadow:0 10px 38px #00000026}
 [data-platform=macos] .photo-bar .icon{color:#eeeef2}
 [data-platform=macos] .photo-caption strong{font-size:15px;line-height:22px;margin-bottom:4px}
 [data-platform=macos] .photo-actions .primary{background:var(--accent);color:var(--on-accent)}
+/* The photo bar is dark in both themes, so its quiet buttons use dark glass, not the light mac surface. */
+[data-platform=macos] .photo-actions .quiet{background:#ffffff1f;border-color:#ffffff38;color:#f5f5f7;box-shadow:none}
 [data-platform=macos] button:focus-visible{outline:2px solid var(--focus-accent);outline-offset:3px}
 [data-platform=macos] button{filter:none}
-@media(hover:hover) and (pointer:fine){[data-platform=macos] .tab:not(.selected):hover,[data-platform=macos] .icon:hover,[data-platform=macos] .small:hover,[data-platform=macos] .quiet:hover{background:var(--mac-hover);color:inherit}[data-platform=macos] .primary:hover{filter:brightness(1.06);background:var(--accent)}}
+@media(hover:hover) and (pointer:fine){[data-platform=macos] .tab:not(.selected):hover,[data-platform=macos] .icon:hover,[data-platform=macos] .small:hover,[data-platform=macos] .quiet:hover{background:var(--mac-hover);color:inherit}[data-platform=macos] .photo-actions .quiet:hover{background:#ffffff2e;color:#f5f5f7}[data-platform=macos] .photo-bar .icon:hover{background:#ffffff1f;color:#eeeef2}[data-platform=macos] .primary:hover{filter:brightness(1.06);background:var(--accent)}}
 @media(max-width:720px){[data-platform=macos] .toolbar{padding-left:90px;padding-right:12px;gap:10px}[data-platform=macos] .tab{padding:6px 10px}[data-platform=macos] .tools{gap:0}[data-platform=macos] .tools .icon{width:30px}[data-platform=macos] main{padding:0 12px 16px}[data-platform=macos] .photo-bar{left:12px;right:12px;padding:12px}}
 /* Solid is also selected by the native accessibility bridge. */
 [data-platform=macos][data-motion=reduced] *,[data-platform=macos][data-motion=reduced] *::before,[data-platform=macos][data-motion=reduced] *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
