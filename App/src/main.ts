@@ -10,6 +10,7 @@ import './desktop';
 import { mountLazyImages } from './lazy-images';
 import { renderGallery } from './gallery';
 import { mountHoverPreview } from './hover-preview';
+import { mountCardTilt } from './card-tilt';
 import { colors, themes, orientations, discoverySelection, safeCollectionCover, type SearchFilters } from './discovery';
 import { mountCollectionCovers } from './collection-covers';
 import { mountLightDismiss } from './light-dismiss';
@@ -115,6 +116,7 @@ const bytes = (n: number) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).t
 function status(text: string, error = false) { $('status').textContent = text; $('status').className = error ? 'error' : ''; }
 let imageLoader: ReturnType<typeof mountLazyImages> | undefined;
 const closeHoverPreview = mountHoverPreview($('grid'));
+mountCardTilt($('grid'));
 // Roving tabindex: the photo grid is a single Tab stop and arrow keys move inside it.
 let gridRovingKey: string | undefined;
 const gridItems = () => [...$('grid').querySelectorAll<HTMLButtonElement>('.photo:not([disabled]),[data-relocate]:not([disabled])')];

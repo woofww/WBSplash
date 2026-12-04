@@ -5,3 +5,12 @@
 nav.has-indicator .tab{position:relative;z-index:1}
 nav.has-indicator .tab.selected{background:transparent}
 @media(forced-colors:active){.tab-indicator{display:none}}
+
+/* Card tilt glare (card-tilt.ts drives --gx/--gy and the transform) */
+.photo::after{content:'';position:absolute;inset:0;background:radial-gradient(420px circle at var(--gx,50%) var(--gy,50%),#ffffff40,transparent 65%);opacity:0;transition:opacity .25s;pointer-events:none}
+.photo.tilting::after{opacity:1}
+.photo.tilting{z-index:1;box-shadow:0 18px 44px #17364438}
+.photo .view-hint{z-index:1}
+/* Preview ambient bloom: average photo color glows behind the image */
+@property --bloom{syntax:'<color>';inherits:false;initial-value:transparent}
+.preview{background:radial-gradient(120% 95% at 50% 40%,var(--bloom,transparent),transparent 72%);transition:--bloom .7s ease}

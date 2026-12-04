@@ -149,7 +149,9 @@ async function openPhoto(index: number, button?: HTMLElement) {
             large.onload = large.onerror = null;
             $<HTMLButtonElement>('load-detail').disabled = false;
             $('retry-preview').classList.add('hidden');
+            updateBloom(p, thumb);
             if (first) void animate();
+            else slideIn(direction);
             if (p.local || !context.saveData()) void loadDetail();
         };
         large.onerror = () => { if (token === previewToken) {
@@ -216,16 +218,56 @@ $('wallpaper').onclick = async () => {
     catch (e) { $('save-status').textContent = errorText(e); showNetworkFailure(errorText(e), () => { if (photos()[selected]?.id === id) button.click(); }); }
     finally { saving = false; button.disabled = false; }
 };
-let dragY: number | undefined, dragPointer: number | undefined, dragFrame: number | undefined;
-let dragOffset = 0, dragBase = 'none';
+// Ambient bloom: average color of the current photo glows behind it.
+const bloomCache = new Map<string, string>();
+function updateBloom(photo: {id: string}, thumb?: HTMLImageElement | null) {
+    const apply = (color: string) => modal.style.setProperty('--bloom', color);
+    const cached = bloomCache.get(photo.id);
+    if (cached) { apply(cached); return; }
+    const image = thumb && thumb.dataset.imageState === 'loaded' ? thumb : large;
+    try {
+        const canvas = document.createElement('canvas');
+        canvas.width = 24; canvas.height = 24;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        if (!ctx || !image.naturalWidth) return;
+        ctx.drawImage(image, 0, 0, 24, 24);
+        const data = ctx.getImageData(0, 0, 24, 24).data;
+        let r = 0, g = 0, b = 0, n = 0;
+        for (let i = 0; i < data.length; i += 16) { r += data[i]; g += data[i + 1]; b += data[i + 2]; n++; }
+        r /= n; g /= n; b /= n;
+        const max = Math.max(r, g, b), min = Math.min(r, g, b), boost = max > min ? 1.25 : 1;
+        const mid = (max + min) / 2;
+        const channel = (v: number) => Math.max(0, Math.min(255, Math.round(mid + (v - mid) * boost)));
+        const color = `rgb(${channel(r)} ${channel(g)} ${channel(b)} / .5)`;
+        bloomCache.set(photo.id, color);
+        apply(color);
+    } catch { /* tainted canvas or decode race: keep previous bloom */ }
+}
+function slideIn(direction: number) {
+    if (document.documentElement.dataset.motion === 'reduced' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    large.style.transformOrigin = '50% 50%';
+    const animation = large.animate([
+        { transform: `translateX(${direction * 46}px) scale(.982)`, opacity: .3 },
+        { transform: 'none', opacity: 1 },
+    ], { duration: 340, easing: 'cubic-bezier(.22,1,.36,1)' });
+    transition = animation;
+    void animation.finished.then(() => { if (transition === animation) transition = undefined; }).catch(() => {});
+}
+let dragY: number | undefined, dragX: number | undefined, dragAxis: 'x' | 'y' | undefined, dragPointer: number | undefined, dragFrame: number | undefined;
+let dragOffset = 0, dragOffsetX = 0, dragBase = 'none';
 function paintDrag() {
+    if (dragAxis === 'x') {
+        large.style.transform = `translateX(${dragOffsetX * .82}px)${dragBase === 'none' ? '' : ' ' + dragBase}`;
+        large.style.opacity = String(Math.max(.55, 1 - Math.abs(dragOffsetX) / 900));
+        return;
+    }
     large.style.transform = `translateY(${dragOffset * .65}px)${dragBase === 'none' ? '' : ' ' + dragBase}`;
 }
 function finishDrag() {
     if (dragFrame !== undefined) cancelAnimationFrame(dragFrame);
     dragFrame = undefined;
     if (dragY !== undefined) paintDrag();
-    dragY = undefined;
+    dragY = undefined; dragX = undefined; dragAxis = undefined; dragOffsetX = 0;
     const pointer = dragPointer;
     dragPointer = undefined;
     if (pointer !== undefined && large.hasPointerCapture(pointer)) large.releasePointerCapture(pointer);
@@ -246,12 +288,16 @@ function returnFromDrag() {
     }).catch(() => {});
 }
 large.onpointerdown = e => { if (e.button !== 0 || closing)
-    return; if (dragY !== undefined) return; const pose = previewPose(); dragBase = pose.transform; transition?.cancel(); transition = undefined; large.style.transform = dragBase; large.style.clipPath = pose.clipPath; large.style.opacity = pose.opacity; dragY = e.clientY; dragPointer = e.pointerId; dragOffset = 0; large.setPointerCapture(e.pointerId); };
-large.onpointermove = e => { if (dragY === undefined || dragPointer !== e.pointerId)
-    return; dragOffset = e.clientY - dragY; if (dragFrame === undefined) dragFrame = requestAnimationFrame(() => { dragFrame = undefined; paintDrag(); }); };
-large.onpointerup = e => { if (dragY === undefined || dragPointer !== e.pointerId)
-    return; const distance = e.clientY - dragY; dragOffset = distance; finishDrag(); if (Math.abs(distance) > 110)
-    void closePhoto(); else returnFromDrag(); };
+    return; if (dragY !== undefined) return; const pose = previewPose(); dragBase = pose.transform; transition?.cancel(); transition = undefined; large.style.transform = dragBase; large.style.clipPath = pose.clipPath; large.style.opacity = pose.opacity; dragY = e.clientY; dragX = e.clientX; dragAxis = undefined; dragPointer = e.pointerId; dragOffset = 0; dragOffsetX = 0; large.setPointerCapture(e.pointerId); };
+large.onpointermove = e => { if (dragY === undefined || dragX === undefined || dragPointer !== e.pointerId)
+    return; const dx = e.clientX - dragX, dy = e.clientY - dragY;
+    if (dragAxis === undefined && Math.max(Math.abs(dx), Math.abs(dy)) > 10) dragAxis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+    dragOffset = dy; dragOffsetX = dx;
+    if (dragFrame === undefined) dragFrame = requestAnimationFrame(() => { dragFrame = undefined; paintDrag(); }); };
+large.onpointerup = e => { if (dragY === undefined || dragX === undefined || dragPointer !== e.pointerId)
+    return; const distance = e.clientY - dragY, distanceX = e.clientX - dragX, axis = dragAxis; dragOffset = distance; dragOffsetX = distanceX; finishDrag();
+    if (axis === 'x') { if (Math.abs(distanceX) > 80) void openPhoto(selected + (distanceX < 0 ? 1 : -1)); else returnFromDrag(); }
+    else if (Math.abs(distance) > 110) void closePhoto(); else returnFromDrag(); };
 large.onpointercancel = e => { if (dragPointer !== e.pointerId) return; finishDrag(); returnFromDrag(); };
 large.onlostpointercapture = e => { if (dragPointer !== e.pointerId) return; finishDrag(); returnFromDrag(); };
 window.onresize = () => {

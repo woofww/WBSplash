@@ -8,6 +8,7 @@ export const roadmap = [
 ] as const;
 
 export const releaseHistory = [
+    {version:'0.7.3',title:'干净利落。',description:'关闭按钮不再自带蓝色焦点圈，鼠标打开弹窗时不再误亮键盘焦点指示。'},
     {version:'0.7.2',title:'稳住，慢慢看。',description:'设置等弹窗打开时背景图库不再跟着滚动，弹窗内部滚动到头不再穿透到背景。'},
     {version:'0.7.1',title:'看得清，才好用。',description:'修复 macOS 浅色模式下照片详情按钮与关闭按钮图标对比度不足的问题。'},
     {version:'0.7.0',title:'指尖所至，风景随行。',description:'全键盘浏览与首次引导、动效升级与低性能自适应、深色焦点改善，拖拽中调整窗口不再丢失手势。'},
