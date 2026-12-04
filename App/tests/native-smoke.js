@@ -8,6 +8,30 @@
         throw Error(`Timed out waiting for the renderer: ${JSON.stringify({lastCheck:checks.at(-1),preview:preview?.open,closing:preview?.dataset.closing,opacity:image?.style.opacity,animations:image?.getAnimations().map(animation=>({state:animation.playState,time:animation.currentTime})),preferences:document.getElementById('preferences')?.open})}`);
     };
     const assert = (condition, message) => { if (!condition) throw Error(message); checks.push(message); };
+    // WebView2 can deliver a late resize after the window size already
+    // reports its target; geometry baselines must wait for the target rect
+    // to hold still across two consecutive frames instead of trusting one.
+    const stableRect = async (el) => {
+        let previous = '', stable = 0;
+        const deadline = Date.now() + 10000;
+        while (Date.now() < deadline) {
+            await new Promise(requestAnimationFrame);
+            const r = el.getBoundingClientRect();
+            const key = [r.left, r.top, r.width, r.height].map(v => Math.round(v * 100) / 100).join(',');
+            stable = key === previous ? stable + 1 : 0;
+            previous = key;
+            if (stable >= 1) return r;
+        }
+        throw Error(`Rect did not stabilize for ${el.id || el.className}: ${previous}`);
+    };
+    // Drag paints are frame-scheduled; poll until the displacement lands
+    // instead of assuming a single animation frame was enough on a slow CI.
+    const waitTopDelta = async (el, baseTop, expected, label) => {
+        let actual = Number.NaN;
+        try { await wait(() => { actual = el.getBoundingClientRect().top - baseTop; return Math.abs(actual - expected) < 1; }); }
+        catch { throw Error(`${label}: expected top delta ${expected}px, actual ${actual}px (baseTop ${baseTop})`); }
+        return actual;
+    };
     try {
         await wait(() => window.desktop && document.getElementById('local'));
         // Keep the ten-second startup network check from racing the isolated manual updater test.
@@ -15,15 +39,22 @@
         assert(localStorage.getItem('wbsplash.seenRelease') === null, 'test WebView has an independent fresh release state');
         await wait(() => document.getElementById('whats-new')?.open);
         assert(document.getElementById('release-title').textContent.trim().length > 0 && document.querySelectorAll('#release-highlights li').length >= 3, 'new release postcard shows bundled highlights');
-        assert(document.getElementById('release-title').textContent==='桌面预览与 Intel Mac 支持。' && document.querySelector('.release-photo-window svg') && document.querySelector('.release-heart') && document.querySelector('.release-photo-note') && document.querySelectorAll('#release-highlights li').length===3, 'photography postcard has its current title, dedicated favorite artwork and three bundled highlights');
+        assert(document.getElementById('release-title').textContent==='指尖所至，风景随行。' && document.querySelector('.release-motion-window') && document.querySelector('.release-key') && document.querySelector('.release-photo-note') && document.querySelectorAll('#release-highlights li').length===5, 'release postcard has its current title, keyboard-and-motion artwork and five bundled highlights');
         const releaseCard=document.getElementById('whats-new');
         const modeBeforeCard=document.documentElement.dataset.motion;
         document.documentElement.dataset.motion='reduced';
         assert(getComputedStyle(document.querySelector('.release-window')).transitionDuration==='0s','release artwork respects the native reduced-motion preference');
         document.documentElement.dataset.motion=modeBeforeCard;
-        assert(document.getElementById('start-release').getBoundingClientRect().bottom<=releaseCard.getBoundingClientRect().bottom-12,'three concise highlights keep the main release action visible in the default small window');
+        assert(document.getElementById('start-release').getBoundingClientRect().bottom<=releaseCard.getBoundingClientRect().bottom-12,'five concise highlights keep the main release action visible in the default small window');
         document.getElementById('start-release').click();
         await wait(() => !document.getElementById('whats-new').open);
+        // The first-run guide queues behind the postcard; in smoke mode it
+        // must stay closed (its modal blocks hover checks). Dismiss it if a
+        // build ever lets it through, then prove no modal is left open.
+        await new Promise(resolve => setTimeout(resolve, 400));
+        const onboarding = document.getElementById('onboarding');
+        if (onboarding?.open) { document.getElementById('guide-skip').click(); await wait(() => !onboarding.open); }
+        assert(!onboarding?.open && !document.querySelector('dialog[open]'), 'first-run guide stays closed during native smoke');
         const firstReleaseVersion = await window.desktop.updateVersion();
         await wait(() => localStorage.getItem('wbsplash.seenRelease') === firstReleaseVersion);
         assert(localStorage.getItem('wbsplash.seenRelease') === firstReleaseVersion, 'closing the postcard records the seen version');
@@ -209,9 +240,10 @@
             }finally{sourceCard.getBoundingClientRect=originalRect;}
             sourceCard.click();await wait(()=>dragImage.dataset.previewQuality==='detail');
             await Promise.all(dragImage.getAnimations().map(animation=>animation.finished.catch(()=>{})));
+            const shortBaseTop=(await stableRect(dragImage)).top;
             dragImage.dispatchEvent(new PointerEvent('pointerdown',{button:0,pointerId:99,clientY:200}));
             dragImage.dispatchEvent(new PointerEvent('pointermove',{pointerId:99,clientY:260}));
-            await new Promise(requestAnimationFrame);
+            await waitTopDelta(dragImage,shortBaseTop,39,'short drag');
             const beforeRelease=dragImage.getBoundingClientRect().top;
             const releaseMatrix=new DOMMatrixReadOnly(getComputedStyle(dragImage).transform);
             dragImage.dispatchEvent(new PointerEvent('pointerup',{pointerId:99,clientY:260}));
@@ -225,27 +257,37 @@
                 const normalWidth=innerWidth,normalHeight=innerHeight;
                 await window.desktop.windowControl('maximize');
                 await wait(()=>innerWidth!==normalWidth || innerHeight!==normalHeight);
-                const photo=dragImage.getBoundingClientRect(),controls=document.querySelector('.photo-bar').getBoundingClientRect();
-                assert(photo.left>=23 && photo.right<=innerWidth-23 && photo.top>=51 && photo.bottom<=controls.top-19 && Math.abs(photo.width/photo.height-1.5)<.01,'maximized preview fills its available frame proportionally without overlapping the controls');
+                const photo=await stableRect(dragImage),controls=document.querySelector('.photo-bar').getBoundingClientRect();
+                assert(photo.left>=23 && photo.right<=innerWidth-23 && photo.top>=51 && photo.bottom<=controls.top-19 && Math.abs(photo.width/photo.height-1.5)<.01,`maximized preview fills its available frame proportionally without overlapping the controls (photo ${photo.left},${photo.top} ${photo.width}x${photo.height}; controls top ${controls.top}; window ${innerWidth}x${innerHeight})`);
                 if(innerWidth>=1600 && innerHeight>=900)assert(photo.width>860,'a large desktop window shows a photo wider than the old 860px cap');
                 await window.desktop.windowControl('maximize');
                 await wait(()=>innerWidth===normalWidth && innerHeight===normalHeight);
                 await wait(()=>dragImage.getBoundingClientRect().right<=innerWidth-23);
                 assert(dragImage.getBoundingClientRect().right<=innerWidth-23,'restoring a compact window refits the same decoded photo');
             }
-            const baseTop=dragImage.getBoundingClientRect().top;
+            // A late resize can still land after the size reads restored;
+            // baseline the drags below only once the rect holds still.
+            const baseTop=(await stableRect(dragImage)).top;
             dragImage.dispatchEvent(new PointerEvent('pointerdown',{button:0,pointerId:99,clientY:200}));
             for(const clientY of [210,220,230,250])dragImage.dispatchEvent(new PointerEvent('pointermove',{pointerId:99,clientY}));
             assert(Math.abs(dragImage.getBoundingClientRect().top-baseTop)<1,'multiple pointer moves are coalesced until the next animation frame');
-            await new Promise(requestAnimationFrame);
+            await waitTopDelta(dragImage,baseTop,32.5,'coalesced drag');
             assert(Math.abs(dragImage.getBoundingClientRect().top-baseTop-32.5)<1,'coalesced drag paints the latest pointer position');
+            // A late resize landing mid-drag (WebView2 after window restore)
+            // must refit without clearing the displacement or the gesture.
+            window.dispatchEvent(new Event('resize'));
+            await waitTopDelta(dragImage,baseTop,32.5,'drag survives resize');
+            assert(Math.abs(dragImage.getBoundingClientRect().top-baseTop-32.5)<1,'a resize mid-drag refits without clearing the drag displacement');
+            dragImage.dispatchEvent(new PointerEvent('pointermove',{pointerId:99,clientY:260}));
+            await waitTopDelta(dragImage,baseTop,39,'drag continues after resize');
             dragImage.dispatchEvent(new PointerEvent('pointercancel',{pointerId:99}));
             const cancelledDrag=dragImage.getAnimations().find(animation=>animation.effect?.getKeyframes().some(frame=>'transform' in frame));
             if(cancelledDrag)await cancelledDrag.finished.catch(()=>{});
             assert(getComputedStyle(dragImage).transform==='none','cancelled drag returns to the fitted frame');
+            const longBaseTop=(await stableRect(dragImage)).top;
             dragImage.dispatchEvent(new PointerEvent('pointerdown',{button:0,pointerId:99,clientY:200}));
             dragImage.dispatchEvent(new PointerEvent('pointermove',{pointerId:99,clientY:400}));
-            await new Promise(requestAnimationFrame);
+            await waitTopDelta(dragImage,longBaseTop,130,'long drag');
             const beforeClose=dragImage.getBoundingClientRect().top;
             const closeMatrix=new DOMMatrixReadOnly(getComputedStyle(dragImage).transform);
             dragImage.dispatchEvent(new PointerEvent('pointerup',{pointerId:99,clientY:400}));
@@ -259,9 +301,10 @@
             await Promise.all(dragImage.getAnimations().map(animation=>animation.finished.catch(()=>{})));
             forceReduced=true;document.documentElement.dataset.motion='reduced';
             assert(getComputedStyle(document.getElementById('preview'),'::backdrop').transitionDuration==='0s','native reduced motion also disables the preview backdrop transition');
+            const reducedBaseTop=(await stableRect(dragImage)).top;
             dragImage.dispatchEvent(new PointerEvent('pointerdown',{button:0,pointerId:99,clientY:200}));
             dragImage.dispatchEvent(new PointerEvent('pointermove',{pointerId:99,clientY:250}));
-            await new Promise(requestAnimationFrame);
+            await waitTopDelta(dragImage,reducedBaseTop,32.5,'reduced-motion drag');
             dragImage.dispatchEvent(new PointerEvent('pointerup',{pointerId:99,clientY:250}));
             assert(getComputedStyle(dragImage).transform==='none' && !dragImage.getAnimations().some(animation=>animation.effect?.getKeyframes().some(frame=>'transform' in frame)),'reduced-motion drag returns immediately without adding a transform animation');
             forceReduced=false;document.documentElement.dataset.motion='normal';
@@ -539,7 +582,7 @@
                 await wait(()=>innerWidth!==normalWidth || innerHeight!==normalHeight);
                 await new Promise(resolve=>setTimeout(resolve,400));
                 await wait(()=>!document.getElementById('detail-status').textContent);
-                const photo=delayedThumbnail.getBoundingClientRect(),controls=document.querySelector('.photo-bar').getBoundingClientRect();
+                const photo=await stableRect(delayedThumbnail),controls=document.querySelector('.photo-bar').getBoundingClientRect();
                 assert(widths.at(-1)>=Math.min(3840,photo.width*Math.min(devicePixelRatio||1,2))-.01 && photo.bottom<=controls.top-19,'maximizing an online preview selects enough physical pixels and refits after its controls settle');
                 const count=widths.length;
                 await window.desktop.windowControl('maximize');maximized=false;await wait(()=>innerWidth===normalWidth && innerHeight===normalHeight);
@@ -590,7 +633,7 @@
                 document.getElementById('next').click();
                 image.dispatchEvent(new PointerEvent('pointerup',{pointerId:98,clientY:450}));
                 await wait(()=>image.style.opacity==='1' && document.getElementById('position').textContent.startsWith('3 /'));
-                await new Promise(requestAnimationFrame);
+                await wait(()=>getComputedStyle(image).transform==='none');
                 assert(document.getElementById('preview').open && getComputedStyle(image).transform==='none','switching photos cancels a pending drag frame and ignores the old pointer release');
                 document.getElementById('prev').click();
                 await wait(()=>image.style.opacity==='1' && document.getElementById('position').textContent.startsWith('2 /'));
@@ -758,7 +801,7 @@
         {
             document.getElementById('view-roadmap').click();
             const roadmap=document.getElementById('roadmap');
-            assert(roadmap.open && roadmap.textContent.includes(`本版本 · ${firstReleaseVersion}`) && roadmap.textContent.includes('待讨论') && !roadmap.textContent.includes('版本待确认') && document.querySelectorAll('#roadmap-history details').length===4 && document.querySelector('#roadmap-history summary').textContent.includes('0.6.0'),'roadmap distinguishes the current version, uncommitted candidate ideas and verified release history');
+            assert(roadmap.open && roadmap.textContent.includes(`本版本 · ${firstReleaseVersion}`) && roadmap.textContent.includes('待讨论') && !roadmap.textContent.includes('版本待确认') && document.querySelectorAll('#roadmap-history details').length===5 && document.querySelector('#roadmap-history summary').textContent.includes('0.6.1'),'roadmap distinguishes the current version, uncommitted candidate ideas and verified release history');
             document.querySelector('#roadmap-history summary').click();
             assert(document.querySelector('#roadmap-history details').open,'release history expands without leaving the app');
             roadmap.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0,clientX:1,clientY:1}));
@@ -903,8 +946,10 @@
                 await window.__TAURI_INTERNALS__.invoke('desktop',{operation:'smoke-size',args:[640,480]});await wait(()=>innerWidth<=650);
                 root.dataset.platform='macos';
                 assert(parseFloat(getComputedStyle(document.querySelector('.toolbar')).paddingLeft)>=90,'macOS favorites navigation preserves the native traffic-light clearance');
+                await wait(()=>document.querySelector('nav').getBoundingClientRect().right<=document.querySelector('.tools').getBoundingClientRect().left+1);
                 assert(document.querySelector('nav').getBoundingClientRect().right<=document.querySelector('.tools').getBoundingClientRect().left+1,'four macOS navigation tabs do not overlap toolbar actions at 640px');
                 root.dataset.platform='windows';
+                await wait(()=>document.querySelector('nav').getBoundingClientRect().right<=document.querySelector('.tools').getBoundingClientRect().left+1);
                 assert(document.querySelector('nav').getBoundingClientRect().right<=document.querySelector('.tools').getBoundingClientRect().left+1,'four Windows navigation tabs do not overlap toolbar actions at 640px');
             }finally{root.dataset.platform=previousPlatform;await window.__TAURI_INTERNALS__.invoke('desktop',{operation:'smoke-size',args:[960,680]});await wait(()=>innerWidth>=950);}
             window.desktop.setFavorite=nativeSet;window.desktop.favorites=nativeFavorites;
@@ -931,8 +976,9 @@
                 for(const system of ['windows','macos'])for(const mode of ['light','dark']){
                     root.dataset.platform=system;root.dataset.theme=mode;
                     const group=document.querySelector('.update-links'),first=document.getElementById('view-release'),second=document.getElementById('view-roadmap');second.scrollIntoView({block:'nearest'});
-                    await new Promise(requestAnimationFrame);
-                    const a=first.getBoundingClientRect(),b=second.getBoundingClientRect(),g=group.getBoundingClientRect();
+                    let a,b,g;
+                    try { await wait(()=>{ a=first.getBoundingClientRect(); b=second.getBoundingClientRect(); g=group.getBoundingClientRect(); return a.height>=55 && b.height>=55 && b.top>=a.bottom && Math.abs(a.left-b.left)<1 && Math.abs(a.width-b.width)<1 && b.right<=g.right+1; }); }
+                    catch { throw Error(`${system} ${mode} update links layout: first ${a?.left},${a?.top} ${a?.width}x${a?.height}; second ${b?.left},${b?.top} ${b?.width}x${b?.height}; group right ${g?.right}`); }
                     assert(a.height>=55 && b.height>=55 && b.top>=a.bottom && Math.abs(a.left-b.left)<1 && Math.abs(a.width-b.width)<1 && b.right<=g.right+1,system+' '+mode+' update links remain separate full-width stacked targets at the minimum window size');
                     assert(first.querySelector('small').textContent.includes(firstReleaseVersion)&&second.querySelector('small').textContent.includes('待讨论'),'update navigation explains the current release separately from history and tentative plans');
                 }

@@ -9,12 +9,22 @@ pub enum Mode {
     Dark,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum MotionMode {
+    #[default]
+    System,
+    Full,
+    Compact,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub struct Preferences {
     pub mode: Mode,
     pub glass: bool,
     pub high_contrast: bool,
+    pub motion: MotionMode,
 }
 
 impl Default for Preferences {
@@ -23,6 +33,7 @@ impl Default for Preferences {
             mode: Mode::System,
             glass: true,
             high_contrast: false,
+            motion: MotionMode::System,
         }
     }
 }
@@ -64,12 +75,16 @@ mod tests {
         for invalid in [
             r#"{"mode":"sepia"}"#,
             r#"{"glass":"false"}"#,
+            r#"{"motion":"turbo"}"#,
             r#"{"unexpected":true}"#,
         ] {
             assert!(serde_json::from_str::<Preferences>(invalid).is_err());
         }
-        let dark: Preferences =
-            serde_json::from_str(r#"{"mode":"dark","glass":false,"highContrast":true}"#).unwrap();
+        let dark: Preferences = serde_json::from_str(
+            r#"{"mode":"dark","glass":false,"highContrast":true,"motion":"compact"}"#,
+        )
+        .unwrap();
+        assert_eq!(dark.motion, MotionMode::Compact);
         assert_eq!(
             serde_json::from_slice::<Preferences>(&serde_json::to_vec(&dark).unwrap()).unwrap(),
             dark

@@ -18,12 +18,14 @@ import { mountScrollLoading } from './scroll-loading';
 import { displayImage } from './display-image';
 import { heart } from './favorites';
 import { mountFavoriteControls } from './favorite-controls';
-import { mountDiscoveryFeedback } from './ui-motion';
+import { animate, mountDiscoveryFeedback, motionLevel, spring } from './ui-motion';
+import { beginGridFlip, forceEnter } from './grid-motion';
 import { mountUpdater } from './updater';
 import { mountAppearance, type AppearancePreferences, type SystemTheme } from './appearance';
 import appIcon from '../assets/icon.svg?url';
 import type { Photo,Group,Topic,Connection } from './types';
 import { mountPhotoPreview } from './photo-preview';
+import { mountGuide, openShortcuts, emptyShortcutHint, refreshEmptyHint } from './guide';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 mountLightDismiss();
 const escape = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
@@ -111,6 +113,54 @@ function captureGridFocus() {
     const item = article?.querySelector<HTMLElement>('.photo,[data-relocate]');
     return item ? gridItemKey(item) : undefined;
 }
+// Sliding tab indicator: a single element glides under the selected tab.
+// Windows renders it as the accent underline, macOS as the segmented pill (CSS).
+const tabNav = document.querySelector<HTMLElement>('nav')!;
+tabNav.setAttribute('role', 'tablist');
+const tabIndicator = document.createElement('span');
+tabIndicator.className = 'tab-indicator';
+tabIndicator.setAttribute('aria-hidden', 'true');
+tabNav.prepend(tabIndicator);
+tabNav.classList.add('has-indicator');
+let indicatorControl: ReturnType<typeof animate> | undefined;
+let indicatorPos = { x: 0, w: 0, ready: false };
+function syncTabIndicator(animated = true) {
+    const tabs = [...tabNav.querySelectorAll<HTMLButtonElement>('.tab')];
+    for (const t of tabs) { t.setAttribute('role', 'tab'); t.setAttribute('aria-selected', String(t.classList.contains('selected'))); }
+    const sel = tabs.find(t => t.classList.contains('selected')) ?? tabs[0];
+    if (!sel) return;
+    for (const t of tabs) t.tabIndex = t === sel ? 0 : -1;
+    const x = sel.offsetLeft, w = sel.offsetWidth;
+    indicatorControl?.cancel();
+    if (!animated || !indicatorPos.ready || motionLevel() !== 'full') {
+        tabIndicator.style.transform = `translateX(${x}px)`;
+        tabIndicator.style.width = `${w}px`;
+        indicatorPos = { x, w, ready: true };
+        return;
+    }
+    const from = indicatorPos;
+    indicatorPos = { x, w, ready: true };
+    indicatorControl = animate(tabIndicator,
+        { transform: [`translateX(${from.x}px)`, `translateX(${x}px)`], width: [`${from.w}px`, `${w}px`] },
+        { type: spring, duration: .45, bounce: .16 });
+}
+new ResizeObserver(() => syncTabIndicator(false)).observe(tabNav);
+// Manual-activation tablist: arrows move focus, Enter/Space activates (native click),
+// so arrowing onto 发现 never pops its dialog by surprise.
+tabNav.addEventListener('keydown', event => {
+    const tabs = [...tabNav.querySelectorAll<HTMLButtonElement>('.tab')];
+    const i = tabs.indexOf(document.activeElement as HTMLButtonElement);
+    if (i < 0) return;
+    const next = event.key === 'ArrowRight' ? tabs[(i + 1) % tabs.length]
+        : event.key === 'ArrowLeft' ? tabs[(i - 1 + tabs.length) % tabs.length]
+        : event.key === 'Home' ? tabs[0]
+        : event.key === 'End' ? tabs[tabs.length - 1] : undefined;
+    if (next) { event.preventDefault(); next.focus(); }
+});
+tabNav.addEventListener('focusin', event => {
+    const t = (event.target as HTMLElement).closest<HTMLButtonElement>('.tab');
+    if (t) for (const tab of tabNav.querySelectorAll<HTMLButtonElement>('.tab')) tab.tabIndex = tab === t ? 0 : -1;
+});
 function paint(_append = false) {
     closeHoverPreview();
     const list = photos();
@@ -129,13 +179,16 @@ function paint(_append = false) {
     $('count').textContent = list.length ? `${list.length} 张作品` : '';
     const cards = list.map((p, i) => ({key:p.id, html:`<article>${p.missing?`<div class="favorite-missing"><p>${escape(p.title)}<br>源文件已移动或无法读取</p><button class="text" data-relocate="${escape(p.id)}">重新定位</button></div>`:`<button class="photo" data-index="${i}" aria-label="预览 ${escape(p.title)}" style="background:${p.color}"><img data-src="${escape(p.local ? p.thumb : displayImage(p.thumb, false, saveData))}" data-alt="${escape(p.title)}" alt="" loading="eager" decoding="async"><span class="view-hint">查看照片</span></button>`}<button class="favorite-toggle" data-favorite-id="${escape(p.id)}" aria-label="收藏照片" aria-pressed="false">${heart}</button><div class="caption"><span title="${escape(p.title)}">${escape(p.title)}</span><span>${credit(p, i)}</span></div></article>`}));
     const lostGridFocus = captureGridFocus();
+    const finishGridFlip = beginGridFlip($('grid'));
     renderGallery($('grid'), cards);
+    finishGridFlip(_append);
+    syncTabIndicator();
     for(const button of $('grid').querySelectorAll<HTMLButtonElement>('.photo'))button.disabled=section==='favorites'&&loading;
     const rovingItem = applyGridTabindex();
     if (lostGridFocus !== undefined && document.activeElement === document.body && rovingItem) { const item = gridItems().find(i => gridItemKey(i) === lostGridFocus) ?? rovingItem; item.focus({ preventScroll: true }); }
     favoriteControls.refreshButtons();
     $('empty').classList.toggle('hidden', (list.length > 0 && !(section==='favorites'&&favoritesError)) || loading);
-    $('empty').innerHTML = section === 'favorites' ? favoritesError?'<h2>暂时无法读取收藏</h2><p>原收藏记录未改动，请重试。</p><button id="retry-favorites" class="quiet favorites-retry">重试读取</button>':'<h2>把喜欢的风景，留在这里。</h2><p>点击照片上的爱心即可收藏，取消收藏不会删除照片。</p>' : section === 'local' ? '<h2>你的照片，也值得好好看。</h2><p>打开一个图片文件夹，包含子目录；也可单独添加文件。</p>' : '<h2>下一片风景，等你发现。</h2><p>配置连接后开始浏览，也可以先添加本地照片。</p>';
+    $('empty').innerHTML = (section === 'favorites' ? favoritesError?'<h2>暂时无法读取收藏</h2><p>原收藏记录未改动，请重试。</p><button id="retry-favorites" class="quiet favorites-retry">重试读取</button>':'<h2>把喜欢的风景，留在这里。</h2><p>点击照片上的爱心即可收藏，取消收藏不会删除照片。</p>' : section === 'local' ? '<h2>你的照片，也值得好好看。</h2><p>打开一个图片文件夹，包含子目录；也可单独添加文件。</p>' : '<h2>下一片风景，等你发现。</h2><p>配置连接后开始浏览，也可以先添加本地照片。</p>') + (section === 'favorites' && favoritesError ? '' : `<p class="empty-hint">${emptyShortcutHint()}</p>`);
     if (imageLoader) imageLoader.observe(); else imageLoader = mountLazyImages($('grid'));
     queueMicrotask(() => scrollLoading.check());
 }
@@ -255,6 +308,7 @@ const author = (e.target as HTMLElement).closest<HTMLElement>('[data-author],[da
     void preview.open(Number(target.dataset.index), target);
 } };
 $('grid').addEventListener('focusin', event => {
+    forceEnter(event.target as HTMLElement);
     const item = (event.target as HTMLElement).closest('article')?.querySelector<HTMLElement>('.photo,[data-relocate]');
     if (item) { gridRovingKey = gridItemKey(item); applyGridTabindex(); }
 });
@@ -497,7 +551,7 @@ const updateAppearance = api ? mountAppearance(api) : undefined;
 $('settings-title').textContent = '设置';
 $('settings').setAttribute('aria-label', '设置');
 $('settings').title = '设置';
-function applyTheme(theme: SystemTheme) { updateAppearance?.(theme); $('search').classList.toggle('hidden', section !== 'online' || !searchOpen); }
+function applyTheme(theme: SystemTheme) { updateAppearance?.(theme); refreshEmptyHint(); $('search').classList.toggle('hidden', section !== 'online' || !searchOpen); }
 function handleCommand(command: string) {
     if (command === 'directory') { switchSection('local'); $('directory').click(); }
     else if (command === 'settings') $('settings').click();
@@ -505,6 +559,7 @@ function handleCommand(command: string) {
     else if (command === 'save-as' && preview.isOpen) void preview.save(true);
     else if (command === 'search') { if (section !== 'online') switchSection('online'); searchOpen = true; paint(); $('open-search').setAttribute('aria-expanded', 'true'); const query = $<HTMLInputElement>('query'); query.focus(); query.select(); }
     else if (command === 'close') { if (preview.isOpen) void preview.close(); else if (api) void api.windowControl('close').catch(e => status(errorText(e), true)); }
+    else if (command === 'shortcuts') openShortcuts();
 }
 // Windows has no native menu, so mirror the macOS menu commands with Ctrl shortcuts.
 // macOS dispatches the same commands from its native menu (Cmd), so this layer stays off there.
@@ -520,6 +575,7 @@ document.addEventListener('keydown', event => {
     else if (event.code === 'Comma') handleCommand('settings');
     else if (event.code === 'KeyF') handleCommand('search');
 });
+mountGuide();
 paint();
 if (!api) {
     status('请从 WBSplash 桌面应用打开此界面，浏览器预览无法访问系统功能。', true);

@@ -1,0 +1,35 @@
+/* First-run guide + shortcut cheat sheet. Colors ride the existing tokens
+   (--muted/--line/--soft) so both platforms and themes stay consistent. */
+.guide-sheet{width:min(500px,calc(100vw - 48px))}
+.guide-sheet kbd{display:inline-flex;align-items:center;justify-content:center;min-width:24px;padding:2px 7px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;background:var(--soft);color:inherit;font-family:inherit;font-size:12px;line-height:18px;white-space:nowrap}
+.guide-plus{margin:0 3px;color:var(--muted);font-size:11px}
+.guide-group{margin-top:20px}
+.guide-group h3{font-size:12px;font-weight:600;letter-spacing:.04em;color:var(--muted);margin:0 0 4px}
+.guide-group dl{margin:0}
+.guide-row{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:9px 0;border-top:1px solid var(--line)}
+.guide-row dt{display:flex;align-items:center;flex-wrap:wrap;gap:2px}
+.guide-row dd{margin:0;font-size:13px;color:var(--muted);text-align:right}
+.guide-top{display:flex;align-items:center;justify-content:space-between}
+.guide-label{font-size:12px;color:var(--muted)}
+.guide-top .icon{width:28px;height:28px;font-size:22px}
+.guide-step{min-height:132px;margin-top:14px}
+.guide-step h2{font-size:21px;font-weight:600;margin:0 0 10px}
+.guide-step p{font-size:14px;line-height:2;color:var(--muted);margin:0}
+.guide-step-in{animation:guide-step-in 180ms ease}
+@keyframes guide-step-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+.guide-progress{display:flex;align-items:center;gap:12px;margin-top:18px}
+.guide-dots{display:flex;gap:6px}
+.guide-dots i{width:7px;height:7px;border-radius:50%;background:var(--line)}
+.guide-dots i.active{background:currentColor}
+#guide-count{font-size:12px;color:var(--muted)}
+.guide-actions{display:flex;align-items:center;gap:10px;margin-top:22px}
+.guide-actions .guide-nav{display:flex;gap:10px;margin-left:auto}
+.guide-actions #guide-cheatsheet{font-size:13px;color:var(--accent)}
+.guide-setting-actions{display:flex;gap:8px;flex-shrink:0}
+.empty .empty-hint{margin-top:14px;font-size:12px;color:var(--muted)}
+@media(forced-colors:active){
+  .guide-sheet kbd{border-color:CanvasText;background:Canvas;color:CanvasText}
+  .guide-dots i{background:CanvasText;opacity:.35}
+  .guide-dots i.active{opacity:1}
+  .guide-actions #guide-cheatsheet{color:LinkText}
+}

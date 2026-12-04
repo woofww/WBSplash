@@ -64,3 +64,7 @@ dialog[open].sheet{animation:none}.sheet{opacity:0;transform:scale(.96);transiti
 .photo:has(img[data-image-state=failed])::after{content:'加载失败 · 点击重试'}.preview-retry{position:absolute;left:50%;top:50%;transform:translateX(-50%);z-index:2}#open-saved-folder{color:#d9edf4;text-decoration:underline;text-underline-offset:3px;padding:3px 0;min-height:24px}#open-saved-folder:focus-visible{outline:2px solid #fff;outline-offset:3px}
 .network-sheet{width:min(420px,calc(100vw - 48px));padding:28px}.network-symbol{display:flex;align-items:center;justify-content:center;width:44px;height:44px;background:var(--soft);color:var(--accent);border-radius:8px;margin-bottom:20px}.network-symbol svg{width:26px;height:26px}.network-sheet h2{margin-bottom:12px}.network-sheet>p{line-height:1.8}.network-sheet .hint{padding:12px;border-radius:6px;background:#00000005;overflow-wrap:anywhere}.network-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:24px}.network-actions button{min-width:82px}[data-theme=dark] .network-sheet .hint{background:#ffffff08}
 .detail-status{width:100%;min-height:18px;margin:0;color:inherit;font-size:12px}.detail-status:empty{visibility:hidden}#load-detail{min-width:88px}
+
+/* Windows: indicator is the accent underline under the selected tab */
+[data-platform=windows] .tab-indicator{top:auto;bottom:4px;height:2px;border-radius:0;background:var(--accent)}
+[data-platform=windows] nav.has-indicator .tab.selected::after{display:none}

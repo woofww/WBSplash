@@ -1016,6 +1016,7 @@ fn main() {
         .on_page_load(|_window, _payload| {
             #[cfg(feature = "native-smoke")]
             if smoke_active() && _payload.event() == tauri::webview::PageLoadEvent::Finished {
+                let _ = _window.eval("window.__WBSPLASH_NATIVE_SMOKE__ = true;");
                 if std::env::var("WBSPLASH_VERIFY_PUBLISHED_UPDATE").is_ok_and(|v| v == "1") {
                     let _ = _window.eval("window.__WBSPLASH_VERIFY_UPDATE__ = true;");
                 }
@@ -1041,6 +1042,8 @@ fn setup_menu(app: &tauri::App) -> tauri::Result<()> {
     let directory = MenuItem::with_id(app, "directory", "打开文件夹…", true, Some("CmdOrCtrl+O"))?;
     let save = MenuItem::with_id(app, "save", "保存原图", true, Some("CmdOrCtrl+S"))?;
     let save_as = MenuItem::with_id(app, "save-as", "另存为…", true, Some("CmdOrCtrl+Shift+S"))?;
+    let search = MenuItem::with_id(app, "search", "搜索照片", true, Some("CmdOrCtrl+F"))?;
+    let shortcuts = MenuItem::with_id(app, "shortcuts", "键盘快捷键", true, None::<&str>)?;
     let application = Submenu::with_items(
         app,
         "WBSplash",
@@ -1073,9 +1076,12 @@ fn setup_menu(app: &tauri::App) -> tauri::Result<()> {
             &PredefinedMenuItem::copy(app, None)?,
             &PredefinedMenuItem::paste(app, None)?,
             &PredefinedMenuItem::select_all(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &search,
         ],
     )?;
-    app.set_menu(Menu::with_items(app, &[&application, &file, &edit])?)?;
+    let help = Submenu::with_items(app, "帮助", true, &[&shortcuts])?;
+    app.set_menu(Menu::with_items(app, &[&application, &file, &edit, &help])?)?;
     app.on_menu_event(|app, event| {
         let _ = app.emit("app-command", event.id().as_ref());
     });

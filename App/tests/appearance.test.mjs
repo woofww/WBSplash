@@ -14,9 +14,10 @@ test('material feedback distinguishes preference, system fallback and actual nat
 test('stale theme responses cannot undo a newer choice and failed saves restore controls', async()=>{
     const oldDocument=globalThis.document;
     const modes=['system','light','dark'].map(value=>({value,checked:false,disabled:false}));
+    const motions=['system','full','compact'].map(value=>({value,checked:false,disabled:false}));
     const nodes=new Map(['preferences','appearance-glass','appearance-contrast','appearance-status','glass-hint'].map(id=>[id,{checked:false,disabled:false,textContent:'',querySelector:()=>({insertAdjacentHTML(){}})}]));
     const root={dataset:{},style:{setProperty(){}}};
-    globalThis.document={documentElement:root,getElementById:id=>nodes.get(id),querySelectorAll:()=>modes};
+    globalThis.document={documentElement:root,getElementById:id=>nodes.get(id),querySelectorAll:sel=>sel.includes('motion')?motions:modes};
     try {
         const apply=mountAppearance({setAppearance:async()=>{throw Error('disk unavailable');}});
         const latest={dark:true,accent:'#007aff',onAccent:'#fff',material:'solid',contrast:true,revision:4,preferences:{mode:'dark',glass:false,highContrast:true}};
@@ -24,6 +25,8 @@ test('stale theme responses cannot undo a newer choice and failed saves restore 
         apply({...latest,dark:false,revision:3,preferences:{mode:'light',glass:true,highContrast:false}});
         assert.equal(root.dataset.theme,'dark');
         assert.equal(modes.find(mode=>mode.checked).value,'dark');
+        assert.equal(motions.find(motion=>motion.checked).value,'system');
+        assert.equal(root.dataset.motionPreference,'system');
         const glass=nodes.get('appearance-glass');
         glass.checked=true;
         glass.onchange();
@@ -40,7 +43,7 @@ test('theme color motion starts only for accepted changes and retargets without 
     const modes=['system','light','dark'].map(value=>({value,checked:false,disabled:false}));
     const nodes=new Map(['preferences','appearance-glass','appearance-contrast','appearance-status','glass-hint'].map(id=>[id,{querySelector:()=>({insertAdjacentHTML(){}})}]));
     const root={dataset:{},style:{setProperty(){}}},timers=new Map();let next=0,forced=false,mediaReduced=false,contrastMore=false;
-    globalThis.document={documentElement:root,hidden:false,getElementById:id=>nodes.get(id),querySelectorAll:()=>modes};
+    globalThis.document={documentElement:root,hidden:false,getElementById:id=>nodes.get(id),querySelectorAll:sel=>sel.includes('motion')?['system','full','compact'].map(value=>({value,checked:false,disabled:false})):modes};
     globalThis.matchMedia=query=>({matches:query.includes('forced-colors')?forced:query.includes('prefers-contrast')?contrastMore:mediaReduced});
     globalThis.setTimeout=fn=>{timers.set(++next,fn);return next;};globalThis.clearTimeout=id=>timers.delete(id);
     const base={dark:false,accent:'#007aff',onAccent:'#fff',reducedMotion:false,contrast:false,material:'solid',revision:1};
