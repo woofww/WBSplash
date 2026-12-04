@@ -8,6 +8,7 @@ export const roadmap = [
 ] as const;
 
 export const releaseHistory = [
+    {version:'0.7.1',title:'看得清，才好用。',description:'修复 macOS 浅色模式下照片详情按钮与关闭按钮图标对比度不足的问题。'},
     {version:'0.7.0',title:'指尖所至，风景随行。',description:'全键盘浏览与首次引导、动效升级与低性能自适应、深色焦点改善，拖拽中调整窗口不再丢失手势。'},
     {version:'0.6.1',title:'桌面预览与 Intel Mac 支持。',description:'桌面预览新增浅色 / 深色系统主题切换，正式支持 Intel Mac（x86_64）构建与自动更新清单。'},
     {version:'0.6.0',title:'把喜欢的风景收藏起来。',description:'在线和本地照片本地收藏、收藏与发现动效反馈，以及设置页更新入口整理。'},
