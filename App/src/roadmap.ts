@@ -8,6 +8,7 @@ export const roadmap = [
 ] as const;
 
 export const releaseHistory = [
+    {version:'0.7.4',title:'风景会回应你。',description:'照片卡片随鼠标倾斜带光泽，预览可左右拖动切换，照片色彩晕染背景。'},
     {version:'0.7.3',title:'干净利落。',description:'关闭按钮不再自带蓝色焦点圈，鼠标打开弹窗时不再误亮键盘焦点指示。'},
     {version:'0.7.2',title:'稳住，慢慢看。',description:'设置等弹窗打开时背景图库不再跟着滚动，弹窗内部滚动到头不再穿透到背景。'},
     {version:'0.7.1',title:'看得清，才好用。',description:'修复 macOS 浅色模式下照片详情按钮与关闭按钮图标对比度不足的问题。'},

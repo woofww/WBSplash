@@ -61,6 +61,15 @@ declare global {
             localPreview(id: string): Promise<string>;
             openSavedFolder(): Promise<void>;
             wallpaper(id: string): Promise<void>;
+            trayPanelData(): Promise<{ photos: Photo[]; rotate: { enabled: boolean; intervalHours: number; lastId: string } }>;
+            traySetWallpaper(id: string): Promise<void>;
+            trayRandom(): Promise<{ id: string; title: string }>;
+            trayRotateConfig(enabled: boolean, intervalHours: number): Promise<{ enabled: boolean; intervalHours: number; lastId: string }>;
+            trayOpenMain(): Promise<void>;
+            trayOpenSettings(): Promise<void>;
+            trayHidePanel(): Promise<void>;
+            trayQuit(): Promise<void>;
+            onWallpaperChanged(callback: () => void): () => void;
             windowControl(action: 'minimize' | 'maximize' | 'close' | 'drag'): Promise<boolean>;
             updateVersion(): Promise<string>;
             checkUpdate(): Promise<{ available: boolean; version: string; notes?: string }>;
