@@ -79,6 +79,11 @@ autoLoadInput.onchange = () => { autoLoad = autoLoadInput.checked; try { localSt
 $('preferences').insertAdjacentHTML('beforeend', '<div class="browse-setting"><div><strong>严格省流模式</strong><p class="hint" id="save-data-hint">默认点开即见，随后自动变清晰，不加载原图。开启后，在线照片仅使用缩略图，由你手动加载清晰预览；保存及设置壁纸仍使用原图。</p></div><input id="save-data" type="checkbox" role="switch" aria-label="严格省流模式" aria-describedby="save-data-hint"></div>');
 $<HTMLInputElement>('save-data').checked = saveData;
 $('save-data').onchange = () => { saveData = $<HTMLInputElement>('save-data').checked; try { localStorage.setItem('wbsplash.saveData', String(saveData)); } catch {} if (section === 'online') paint(); };
+$('preferences').insertAdjacentHTML('beforeend', '<div class="browse-setting tray-setting"><div><strong>菜单栏壁纸轮换</strong><p class="hint" id="tray-hint">WBSplash 会留在 macOS 菜单栏：点图标快速换壁纸，关闭窗口也不会退出。轮换从收藏与本地图库中随机挑选。</p></div><input id="tray-rotate" type="checkbox" role="switch" aria-label="自动轮换壁纸" aria-describedby="tray-hint"></div><div class="browse-setting tray-setting"><div><strong>轮换间隔</strong><p class="hint">轮换开启后按此间隔自动换一张。</p></div><select id="tray-interval" aria-label="轮换间隔"><option value="1">每小时</option><option value="6">每 6 小时</option><option value="24">每天</option></select></div>');
+void api.trayPanelData().then(data => { $<HTMLInputElement>('tray-rotate').checked = data.rotate.enabled; $<HTMLSelectElement>('tray-interval').value = String(data.rotate.intervalHours); }).catch(() => { /* Menu bar controls exist on macOS only. */ });
+const applyTrayRotate = () => { void api.trayRotateConfig($<HTMLInputElement>('tray-rotate').checked, Number($<HTMLSelectElement>('tray-interval').value)).catch(e => status(errorText(e), true)); };
+$('tray-rotate').onchange = applyTrayRotate;
+$('tray-interval').onchange = applyTrayRotate;
 $('save').insertAdjacentHTML('beforebegin', '<button id="wallpaper" class="quiet">设为桌面壁纸</button>');
 $('save-status').insertAdjacentHTML('afterend', '<button id="open-saved-folder" class="text hidden">打开所在文件夹</button>');
 $('preview-status').insertAdjacentHTML('afterend', '<button id="retry-preview" class="quiet preview-retry hidden">重新加载照片</button>');

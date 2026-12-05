@@ -6,6 +6,8 @@ mod library;
 #[cfg(target_os = "macos")]
 mod macos;
 mod service;
+#[cfg(target_os = "macos")]
+mod tray;
 mod updates;
 mod wallpaper;
 
@@ -713,6 +715,52 @@ async fn desktop(
             Ok(Value::Null)
         }
         "wallpaper" => save(&window, &state, &args, true).await,
+        #[cfg(target_os = "macos")]
+        "tray-panel-data" => tray::panel_data(&state).await,
+        #[cfg(target_os = "macos")]
+        "tray-set-wallpaper" => {
+            tray::set_wallpaper(&state, arg(&args, 0)?).await?;
+            let _ = window.app_handle().emit("wallpaper-changed", json!({}));
+            Ok(json!(true))
+        }
+        #[cfg(target_os = "macos")]
+        "tray-random" => {
+            let result = tray::random_wallpaper(&state).await?;
+            let _ = window.app_handle().emit("wallpaper-changed", json!({}));
+            Ok(result)
+        }
+        #[cfg(target_os = "macos")]
+        "tray-rotate-config" => {
+            let enabled = args.first() == Some(&Value::Bool(true));
+            let interval = args.get(1).and_then(Value::as_u64).unwrap_or(24);
+            tray::set_rotate(window.app_handle(), &state, enabled, interval)
+        }
+        #[cfg(target_os = "macos")]
+        "tray-open-main" => {
+            tray::show_main(window.app_handle());
+            Ok(Value::Null)
+        }
+        #[cfg(target_os = "macos")]
+        "tray-open-settings" => {
+            tray::show_main(window.app_handle());
+            let _ = window.app_handle().emit("app-command", "settings");
+            Ok(Value::Null)
+        }
+        #[cfg(target_os = "macos")]
+        "tray-hide-panel" => {
+            tray::hide_panel(window.app_handle());
+            Ok(Value::Null)
+        }
+        #[cfg(target_os = "macos")]
+        "tray-quit" => {
+            tray::quit(window.app_handle());
+            Ok(Value::Null)
+        }
+        #[cfg(not(target_os = "macos"))]
+        "tray-panel-data" | "tray-set-wallpaper" | "tray-random" | "tray-rotate-config"
+        | "tray-open-main" | "tray-open-settings" | "tray-hide-panel" | "tray-quit" => {
+            Err("菜单栏功能仅支持 macOS".into())
+        }
         "cache-stats" => {
             let _guard = state.cache.lock().await;
             Ok(
@@ -1001,6 +1049,8 @@ fn main() {
             }
             #[cfg(target_os = "macos")]
             setup_menu(app)?;
+            #[cfg(target_os = "macos")]
+            tray::setup_tray(app)?;
             if let Some(window) = app.get_webview_window("main") {
                 let native_theme = app
                     .state::<State>()
@@ -1029,10 +1079,35 @@ fn main() {
                     let _ = webview.emit("theme-changed", theme(&webview));
                 }
             }
+            #[cfg(target_os = "macos")]
+            match event {
+                tauri::WindowEvent::CloseRequested { api, .. } => {
+                    // Menu-bar residency: closing the main window hides it
+                    // instead of quitting, unless the tray asked to quit.
+                    if window.label() == "main" && !tray::is_quitting(window.app_handle()) {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    }
+                }
+                tauri::WindowEvent::Focused(false) => {
+                    if window.label() == "tray-panel" {
+                        tray::hide_panel(window.app_handle());
+                    }
+                }
+                _ => {}
+            }
         })
         .invoke_handler(tauri::generate_handler![desktop])
-        .run(context)
-        .expect("WBSplash 无法启动");
+        .build(context)
+        .expect("WBSplash 无法启动")
+        .run(|app_handle, event| {
+            #[cfg(target_os = "macos")]
+            if matches!(event, tauri::RunEvent::Reopen { .. }) {
+                tray::show_main(app_handle);
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app_handle, event);
+        });
 }
 
 #[cfg(target_os = "macos")]

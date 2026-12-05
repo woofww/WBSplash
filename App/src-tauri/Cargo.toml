@@ -1,6 +1,6 @@
 [package]
 name = "wbsplash"
-version = "0.7.4"
+version = "0.7.5"
 description = "A quiet desktop photo gallery"
 edition = "2021"
 rust-version = "1.90"
@@ -13,7 +13,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 # Tauri checks features in the common dependency table; this flag only affects macOS.
-tauri = { version = "2", features = ["protocol-asset", "macos-private-api"] }
+tauri = { version = "2", features = ["protocol-asset", "macos-private-api", "tray-icon"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }

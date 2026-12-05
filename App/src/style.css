@@ -14,3 +14,7 @@ nav.has-indicator .tab.selected{background:transparent}
 /* Preview ambient bloom: average photo color glows behind the image */
 @property --bloom{syntax:'<color>';inherits:false;initial-value:transparent}
 .preview{background:radial-gradient(120% 95% at 50% 40%,var(--bloom,transparent),transparent 72%);transition:--bloom .7s ease}
+/* macOS menu-bar settings appear only on macOS */
+.tray-setting{display:none!important}
+:root[data-platform=macos] .tray-setting{display:flex!important}
+#tray-interval{height:32px;border-radius:6px;padding:0 8px;font-size:13px}

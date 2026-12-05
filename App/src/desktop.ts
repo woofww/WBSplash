@@ -8,7 +8,7 @@ if (isTauri()) {
         const result = await invoke<any>('desktop', { operation, args });
         const photo = (p: any) => ({ ...p, thumb: p.local ? convertFileSrc(p.thumb) : p.thumb });
         if (['import-local','favorites'].includes(operation)) return result.map((p:any)=>p.missing?p:photo(p));
-        if (['local-library', 'open-directory'].includes(operation) && result) return { ...result, photos: result.photos.map(photo) };
+        if (['local-library', 'open-directory', 'tray-panel-data'].includes(operation) && result) return { ...result, photos: result.photos.map(photo) };
         if (operation === 'local-preview') return convertFileSrc(result);
         return result;
     };
@@ -23,6 +23,13 @@ if (isTauri()) {
         photoInfo: call('photo-info'),
         favoriteIds:call('favorite-ids'), favorites:call('favorites'),setFavorite:call('set-favorite'),relocateFavorite:call('relocate-favorite'),
         windowControl: call('window-control'),
+        trayPanelData: call('tray-panel-data'), traySetWallpaper: call('tray-set-wallpaper'), trayRandom: call('tray-random'),
+        trayRotateConfig: call('tray-rotate-config'), trayOpenMain: call('tray-open-main'), trayOpenSettings: call('tray-open-settings'),
+        trayHidePanel: call('tray-hide-panel'), trayQuit: call('tray-quit'),
+        onWallpaperChanged(callback: () => void) {
+            const pending = listen('wallpaper-changed', () => callback());
+            return () => { void pending.then(fn => fn()); };
+        },
         updateVersion: call('update-version'), checkUpdate: call('check-update'), installUpdate: call('install-update'),
         onUpdateProgress(callback: (progress: unknown) => void) {
             const pending = listen('updater-progress', event => callback(event.payload));
